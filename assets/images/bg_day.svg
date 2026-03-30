@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420">
+  <defs>
+    <linearGradient id="daySky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="420" fill="url(#daySky)"/>
+  <circle cx="620" cy="70" r="34" fill="#fde68a" opacity="0.9"/>
+  <rect y="360" width="720" height="60" fill="#14532d"/>
+  <rect y="346" width="720" height="16" fill="#166534"/>
+  <ellipse cx="150" cy="352" rx="90" ry="20" fill="#15803d"/>
+  <ellipse cx="520" cy="352" rx="120" ry="22" fill="#15803d"/>
+</svg>

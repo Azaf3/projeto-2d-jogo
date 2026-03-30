@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420">
+  <defs>
+    <linearGradient id="nightSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="420" fill="url(#nightSky)"/>
+  <circle cx="620" cy="75" r="24" fill="#e2e8f0" opacity="0.85"/>
+  <circle cx="620" cy="75" r="18" fill="#0f172a"/>
+  <circle cx="100" cy="60" r="2" fill="#f8fafc"/>
+  <circle cx="180" cy="92" r="1.8" fill="#f8fafc"/>
+  <circle cx="270" cy="48" r="1.6" fill="#f8fafc"/>
+  <circle cx="410" cy="78" r="1.5" fill="#f8fafc"/>
+  <circle cx="560" cy="42" r="1.4" fill="#f8fafc"/>
+  <rect y="360" width="720" height="60" fill="#0b1120"/>
+  <rect y="346" width="720" height="16" fill="#1f2937"/>
+</svg>

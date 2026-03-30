@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Lúcio e os Cristais da Floresta Arcana</title>
+	<style>
+		:root {
+			color-scheme: dark;
+		}
+
+		* {
+			box-sizing: border-box;
+		}
+
+		body {
+			margin: 0;
+			height: 100vh;
+			display: flex;
+			justify-content: center;
+			align-items: center;
+			background: radial-gradient(circle at top, #1e293b, #0f172a 60%);
+			font-family: Arial, sans-serif;
+			color: #ffffff;
+			padding: 16px;
+		}
+
+		.game-container {
+			width: min(760px, 95vw);
+			padding: 20px;
+			border-radius: 16px;
+			background: rgba(15, 23, 42, 0.7);
+			border: 1px solid rgba(148, 163, 184, 0.35);
+			backdrop-filter: blur(3px);
+		}
+
+		h1 {
+			margin: 0 0 8px;
+			font-size: 1.5rem;
+		}
+
+		p {
+			margin: 0 0 14px;
+			color: #cbd5e1;
+		}
+
+		canvas {
+			display: block;
+			width: 100%;
+			height: auto;
+			border-radius: 12px;
+			border: 2px solid rgba(148, 163, 184, 0.5);
+			background: linear-gradient(#0b1220, #101827);
+		}
+
+		.tip {
+			margin-top: 10px;
+			font-size: 0.9rem;
+			color: #93c5fd;
+		}
+	</style>
+</head>
+<body>
+	<div class="game-container">
+		<h1>Lúcio e os Cristais da Floresta Arcana</h1>
+		<p>Protótipo 2D com fases, coleta de cristais, habilidades mágicas e batalha contra o Feiticeiro Sombrio.</p>
+
+		<canvas id="gameCanvas" width="720" height="420"></canvas>
+
+		<p class="tip">Controles: A/D mover, Espaço pular, K atacar, X escudo, C impulso, R reiniciar.</p>
+	</div>
+
+	<script src="game.js"></script>
+</body>
+</html>
