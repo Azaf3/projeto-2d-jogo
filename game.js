@@ -15,6 +15,136 @@ const keys = {
 // Plataforma superior usada para salto tático.
 const TOP_PLATFORM = { x: 300, y: 274, width: 140, height: 12 };
 
+// Estado do paralaxe: offset acumulado por camada.
+const PARALLAX = {
+  far:  0,
+  mid:  0,
+  near: 0,
+  lastPlayerX: 40
+};
+
+
+// Sistema de animação — sheet: 1536x1024
+// Row 0 (y=66-212):  WALK  — 10 frames, step=139
+// Row 1 (y=276-395): RUN   — 8 frames, step=140 | ATTACK — 2 frames grandes
+// Row 2 (y=465-589): DASH  — 6 frames, step=261
+// Row 3 (y=654-850): SHIELD+BURST — frames grandes
+// Row 4 (y=876-979): DEATH — 1 frame longo
+const SHEET_W = 1536;
+const SHEET_H = 1024;
+
+// Cada animação define seus frames com posição exata (x,y,w,h)
+const ANIM_DEFS = {
+  walk:   { frames: buildFrames(66, 212, 76, 139, 10, 110),   fps: 12, loop: true  },
+  run:    { frames: buildFrames(276,395, 79, 140,  8, 110),   fps: 16, loop: true  },
+  attack: { frames: buildFrames(276,395, 973,162,  2, 160),   fps: 12, loop: false },
+  dash:   { frames: buildFrames(465,589, 119,261,  6, 200),   fps: 16, loop: false },
+  shield: { frames: [
+    {x:53,  y:654, w:117, h:196},
+    {x:174, y:654, w:116, h:196},
+    {x:294, y:654, w:280, h:196},
+    {x:767, y:654, w:280, h:196},
+  ], fps: 10, loop: false },
+  burst:  { frames: [
+    {x:294, y:654, w:280, h:196},
+    {x:767, y:654, w:300, h:196},
+    {x:1132,y:654, w:200, h:196},
+    {x:1132,y:654, w:370, h:196},
+  ], fps: 10, loop: false },
+  death:  { frames: [{x:94, y:876, w:764, h:103}], fps: 8, loop: false },
+  idle:   { frames: buildFrames(66, 212, 76, 139, 4, 110),    fps: 6,  loop: true  },
+};
+
+function buildFrames(y1, y2, xStart, step, count, w) {
+  const h = y2 - y1;
+  const hw = Math.floor(w / 2);
+  return Array.from({length: count}, (_, i) => ({
+    x: Math.max(0, xStart + i * step - hw),
+    y: y1,
+    w: w,
+    h: h
+  }));
+}
+
+const PLAYER_ANIM = {
+  current: 'idle',
+  frame: 0,
+  timer: 0,
+  locked: false,
+  lockUntil: 0,
+};
+
+function setAnim(name, now) {
+  if (PLAYER_ANIM.locked && now < PLAYER_ANIM.lockUntil) return;
+  if (PLAYER_ANIM.current === name) return;
+  PLAYER_ANIM.current = name;
+  PLAYER_ANIM.frame = 0;
+  PLAYER_ANIM.timer = 0;
+}
+
+function setAnimLocked(name, now) {
+  const def = ANIM_DEFS[name];
+  if (!def) return;
+  PLAYER_ANIM.current = name;
+  PLAYER_ANIM.frame = 0;
+  PLAYER_ANIM.timer = 0;
+  PLAYER_ANIM.locked = true;
+  PLAYER_ANIM.lockUntil = now + (def.frames.length / def.fps) * 1000;
+}
+
+function updateAnim(deltaTime, now) {
+  if (PLAYER_ANIM.lockUntil > 0 && now >= PLAYER_ANIM.lockUntil) {
+    PLAYER_ANIM.locked = false;
+    PLAYER_ANIM.lockUntil = 0;
+  }
+  const def = ANIM_DEFS[PLAYER_ANIM.current];
+  if (!def) return;
+  PLAYER_ANIM.timer += deltaTime;
+  const frameDuration = 1000 / def.fps;
+  if (PLAYER_ANIM.timer >= frameDuration) {
+    PLAYER_ANIM.timer -= frameDuration;
+    if (PLAYER_ANIM.frame < def.frames.length - 1) {
+      PLAYER_ANIM.frame += 1;
+    } else if (def.loop) {
+      PLAYER_ANIM.frame = 0;
+    }
+  }
+}
+
+function chooseAnim(now) {
+  if (PLAYER_ANIM.locked && now < PLAYER_ANIM.lockUntil) return;
+  if (GAME.lose) { setAnim('death', now); return; }
+  if (!player.grounded && player.vy < 0) { setAnim('jump', now); return; }
+  if (!player.grounded && player.vy >= 0) { setAnim('fall', now); return; }
+  if (isDashActive(now)) { setAnim('run', now); return; }
+  if (keys.left || keys.right) { setAnim('walk', now); return; }
+  setAnim('idle', now);
+}
+
+function drawJinwooFrame(cx, cy, scaleX, scaleY, flipX, flashColor) {
+  const sheet = sprites.jinwooSheet;
+  if (!sheet || !sheet.complete || sheet.naturalWidth === 0) return false;
+  const def = ANIM_DEFS[PLAYER_ANIM.current] || ANIM_DEFS.idle;
+  const frameIdx = Math.min(PLAYER_ANIM.frame, def.frames.length - 1);
+  const f = def.frames[frameIdx];
+  const scale = 80 / f.h;
+  const dw = Math.round(f.w * scale);
+  const dh = 80;
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (flipX) ctx.scale(-1, 1);
+  ctx.scale(scaleX, scaleY);
+  ctx.drawImage(sheet, f.x, f.y, f.w, f.h, -dw / 2, -dh / 2, dw, dh);
+  if (flashColor) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = flashColor;
+    ctx.fillRect(-dw / 2, -dh / 2, dw, dh);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
+  return true;
+}
+
 // Lista de sprites e fundos carregados do projeto.
 const sprites = {
   backgroundDay: loadSprite("assets/images/bg_day.svg"),
@@ -37,7 +167,8 @@ const sprites = {
   crystalSecret: loadSprite("assets/images/crystal_secret.svg"),
   portal: loadSprite("assets/images/portal1.png"),
   portalPhase2: loadSprite("assets/images/portal-nv2.png"),
-  portalPhase3: loadSprite("assets/images/portal-nv3.png")
+  portalPhase3: loadSprite("assets/images/portal-nv3.png"),
+  jinwooSheet: loadSprite("assets/images/jinwoo-sheet.png")
 };
 
 // Carrega imagem com cache-buster para evitar sprite antigo.
@@ -132,7 +263,12 @@ const player = {
   lastBurstAt: -99999,
   burstCost: 45,
   burstDamage: 170,
-  invulnerableUntil: 0
+  invulnerableUntil: 0,
+  // Estado de animação
+  hitFlashUntil: 0,
+  abilityFlash: { color: null, until: 0 },
+  squashTimer: 0,
+  walkCycle: 0
 };
 
 // Teste simples de colisão entre dois retângulos.
@@ -315,6 +451,7 @@ function setPhase(phaseNumber) {
   });
   GAME.portal.enabled = false;
   Object.assign(player, { x: 30, y: groundY() - player.height, vx: 0, vy: 0 });
+  PARALLAX.far = 0; PARALLAX.mid = 0; PARALLAX.near = 0; PARALLAX.lastPlayerX = 30;
 
   const config = PHASE_CONFIG[phaseNumber] || PHASE_CONFIG[4];
 
@@ -368,6 +505,8 @@ function applyDamageToPlayer(amount, now) {
   player.hp -= damage;
   player.invulnerableUntil = now + 700;
   GAME.damageFlash = 160;
+  player.hitFlashUntil = now + 200;
+  setAnimLocked('hit', now);
 
   if (player.hp <= 0) {
     player.hp = 0;
@@ -409,6 +548,8 @@ function shoot(now) {
 
   player.lastShotAt = now;
   player.mana -= player.shootCost;
+  player.abilityFlash = { color: 'rgba(253,230,138,0.55)', until: now + 120 };
+  setAnimLocked('attack', now);
 
   GAME.playerProjectiles.push({
     x: player.facing > 0 ? player.x + player.width : player.x - 12,
@@ -428,6 +569,8 @@ function useShield(now) {
 
   player.lastShieldAt = now;
   player.mana -= player.shieldCost;
+  player.abilityFlash = { color: 'rgba(165,243,252,0.6)', until: now + 200 };
+  setAnimLocked('shield', now);
   player.shieldActiveUntil = now + 2000;
   spawnImpactParticles(player.x + player.width / 2, player.y + player.height / 2, {
     count: 26,
@@ -448,6 +591,8 @@ function useDash(now) {
 
   player.lastDashAt = now;
   player.mana -= player.dashCost;
+  player.abilityFlash = { color: 'rgba(147,197,253,0.55)', until: now + 180 };
+  setAnimLocked('dash', now);
   player.dashActiveUntil = now + 180;
   spawnImpactParticles(player.x + player.width / 2, player.y + player.height / 2, {
     count: 16,
@@ -467,6 +612,8 @@ function useMonarchBurst(now) {
 
   player.lastBurstAt = now;
   player.mana -= player.burstCost;
+  player.abilityFlash = { color: 'rgba(253,164,175,0.7)', until: now + 300 };
+  setAnimLocked('burst', now);
   player.invulnerableUntil = Math.max(player.invulnerableUntil, now + 1200);
   GAME.burstWaveUntil = now + 520;
   GAME.burstWaveMaxRadius = 260;
@@ -551,6 +698,21 @@ function updatePlayer(now) {
   player.x += player.vx;
   player.y += player.vy;
 
+  // Atualiza ciclo de caminhada
+  if (player.grounded && (keys.left || keys.right)) {
+    player.walkCycle += 0.18;
+  }
+  if (!player.grounded) {
+    player.squashTimer = 120;
+  }
+  if (player.squashTimer > 0) player.squashTimer -= 16.67;
+
+  const dx = player.x - PARALLAX.lastPlayerX;
+  PARALLAX.far  += dx * 0.08;
+  PARALLAX.mid  += dx * 0.22;
+  PARALLAX.near += dx * 0.42;
+  PARALLAX.lastPlayerX = player.x;
+
   if (player.x < 0) {
     player.x = 0;
   }
@@ -603,6 +765,7 @@ function updatePlayerProjectiles() {
         });
         addScreenShake(1.8, 70);
         enemy.hp -= projectile.damage;
+        enemy.hitFlashUntil = performance.now() + 150;
         hit = true;
 
         if (enemy.hp <= 0) {
@@ -824,9 +987,23 @@ function update(deltaTime, now) {
   unlockPortalIfReady();
   updatePortal();
   player.mana = Math.min(player.maxMana, player.mana + 0.035 * deltaTime);
+  chooseAnim(now);
+  updateAnim(deltaTime, now);
 }
 
-// Desenha fundo e elementos de cenário da fase.
+// Desenha elemento de paralaxe repetindo tile horizontalmente.
+function drawParallaxLayer(color, stripeH, yStart, offsetX, alpha, tileW) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  const off = ((offsetX % tileW) + tileW) % tileW;
+  for (let x = -tileW + off; x < canvas.width + tileW; x += tileW) {
+    ctx.fillRect(x, yStart, tileW - 2, stripeH);
+  }
+  ctx.restore();
+}
+
+// Desenha fundo e elementos de cenário da fase com paralaxe.
 function drawBackground() {
   const customBgSpriteByPhase = {
     1: sprites.backgroundPhase1,
@@ -848,6 +1025,21 @@ function drawBackground() {
 
   const gY = groundY();
 
+  // Camada FAR: elementos muito distantes (montanhas/pilares grandes)
+  const farColors = { 1: "rgba(20,40,20,0.18)", 2: "rgba(30,20,60,0.18)", 3: "rgba(10,30,50,0.18)", 4: "rgba(60,10,10,0.18)" };
+  const farColor = farColors[GAME.phase] || farColors[1];
+  drawParallaxLayer(farColor, 80, gY - 80, -PARALLAX.far, 0.9, 180);
+
+  // Camada MID: estruturas de média distância
+  const midColors = { 1: "rgba(15,35,15,0.28)", 2: "rgba(25,15,55,0.28)", 3: "rgba(8,25,45,0.28)", 4: "rgba(50,8,8,0.28)" };
+  const midColor = midColors[GAME.phase] || midColors[1];
+  drawParallaxLayer(midColor, 50, gY - 50, -PARALLAX.mid, 0.85, 110);
+
+  // Camada NEAR: detalhes próximos ao chão
+  const nearColors = { 1: "rgba(10,28,10,0.35)", 2: "rgba(20,10,45,0.35)", 3: "rgba(5,20,40,0.35)", 4: "rgba(40,5,5,0.35)" };
+  const nearColor = nearColors[GAME.phase] || nearColors[1];
+  drawParallaxLayer(nearColor, 28, gY - 28, -PARALLAX.near, 0.8, 70);
+
   if (!drewCustomBackground) {
     ctx.fillStyle = theme.fog;
     ctx.fillRect(0, 40, canvas.width, 130);
@@ -859,16 +1051,29 @@ function drawBackground() {
   }
 
   const pulse = 0.5 + Math.sin(performance.now() / 240) * 0.5;
+
+  // Plataforma com face lateral (efeito 3D).
+  const SIDE_H = 8;
   const platformGradient = ctx.createLinearGradient(
-    TOP_PLATFORM.x,
-    TOP_PLATFORM.y,
-    TOP_PLATFORM.x + TOP_PLATFORM.width,
-    TOP_PLATFORM.y + TOP_PLATFORM.height
+    TOP_PLATFORM.x, TOP_PLATFORM.y,
+    TOP_PLATFORM.x + TOP_PLATFORM.width, TOP_PLATFORM.y + TOP_PLATFORM.height
   );
   platformGradient.addColorStop(0, theme.platform);
   platformGradient.addColorStop(1, "#94a3b8");
   ctx.fillStyle = platformGradient;
   ctx.fillRect(TOP_PLATFORM.x, TOP_PLATFORM.y, TOP_PLATFORM.width, TOP_PLATFORM.height);
+
+  // Face lateral inferior (profundidade 3D)
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
+  ctx.beginPath();
+  ctx.moveTo(TOP_PLATFORM.x, TOP_PLATFORM.y + TOP_PLATFORM.height);
+  ctx.lineTo(TOP_PLATFORM.x + TOP_PLATFORM.width, TOP_PLATFORM.y + TOP_PLATFORM.height);
+  ctx.lineTo(TOP_PLATFORM.x + TOP_PLATFORM.width + 4, TOP_PLATFORM.y + TOP_PLATFORM.height + SIDE_H);
+  ctx.lineTo(TOP_PLATFORM.x + 4, TOP_PLATFORM.y + TOP_PLATFORM.height + SIDE_H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 
   ctx.save();
   ctx.strokeStyle = theme.platformAccent;
@@ -896,20 +1101,81 @@ function drawBackground() {
   ctx.fillText(theme.name, 12, canvas.height - 38);
 }
 
-// Renderiza personagem, nome e efeitos ativos.
-function drawPlayer(now) {
-  const isPhase1 = GAME.phase === 1;
-  const isPhase2 = GAME.phase === 2;
-  const targetSprite = isPhase1 ? sprites.protagonistPhase1 : isPhase2 ? sprites.protagonistPhase2 : sprites.protagonistPhase3;
-  const protagonistSprite = targetSprite.complete && targetSprite.naturalWidth > 0 ? targetSprite : sprites.protagonistFallback;
-  const drewCustom = drawSprite(protagonistSprite, player.x - 28, player.y - 44, 108, 122);
-  if (!drewCustom && !drawSprite(sprites.protagonistFallback, player.x, player.y, player.width, player.height)) {
-    ctx.fillStyle = isShieldActive(now) ? CONFIG.colors.shield_glow : CONFIG.colors.player;
-    ctx.fillRect(player.x, player.y, player.width, player.height);
+// Desenha sombra elíptica projetada no chão abaixo de uma entidade.
+function drawGroundShadow(entityX, entityW, entityY, entityH, alpha = 0.38) {
+  const gY = groundY();
+  const distFromGround = Math.max(0, gY - (entityY + entityH));
+  const shrink = Math.max(0.2, 1 - distFromGround / 180);
+  const shadowW = entityW * 0.7 * shrink;
+  const shadowH = 7 * shrink;
+  const cx = entityX + entityW / 2;
+  const fadeAlpha = alpha * shrink;
+  ctx.save();
+  ctx.globalAlpha = fadeAlpha;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+  ctx.beginPath();
+  ctx.ellipse(cx, gY - 2, shadowW / 2, shadowH / 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Desenha sprite com flip, squash/stretch e flash de habilidade.
+function drawSpriteAnimated(image, cx, cy, w, h, flipX, scaleX, scaleY, flashColor, now) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (flipX) ctx.scale(-1, 1);
+  ctx.scale(scaleX, scaleY);
+  if (image && image.complete && image.naturalWidth > 0) {
+    ctx.drawImage(image, -w / 2, -h / 2, w, h);
   }
+  if (flashColor) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = flashColor;
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
+}
+
+// Renderiza personagem com animação de spritesheet.
+function drawPlayer(now) {
+  drawGroundShadow(player.x, player.width, player.y, player.height, 0.42);
+
+  // Squash & stretch
+  const inAir = !player.grounded;
+  const scaleX = inAir ? 0.88 : (player.squashTimer > 0 ? 1.14 : 1.0);
+  const scaleY = inAir ? 1.14 : (player.squashTimer > 0 ? 0.86 : 1.0);
+
+  // Bob de caminhada
+  const bobY = (player.grounded && (keys.left || keys.right))
+    ? Math.sin(player.walkCycle) * 2.5 : 0;
+
+  // Shake ao tomar dano
+  const hitShakeX = (now < player.hitFlashUntil) ? (Math.random() * 6 - 3) : 0;
+
+  // Flash de habilidade ou dano
+  let flashColor = null;
+  if (now < player.hitFlashUntil) flashColor = 'rgba(255,80,80,0.65)';
+  else if (player.abilityFlash && now < player.abilityFlash.until) flashColor = player.abilityFlash.color;
+
+  const flipX = player.facing < 0;
+
+  const cx = player.x + player.width / 2 + hitShakeX;
+  const cy = player.y + bobY;
+
+  const usedSheet = drawJinwooFrame(cx, cy, scaleX, scaleY, flipX, flashColor);
+
+  if (!usedSheet) {
+    // Fallback: sprite antigo centralizado
+    const isPhase1 = GAME.phase === 1;
+    const isPhase2 = GAME.phase === 2;
+    const spr = isPhase1 ? sprites.protagonistPhase1 : isPhase2 ? sprites.protagonistPhase2 : sprites.protagonistPhase3;
+    drawSpriteAnimated(spr, cx, cy, 108, 122, flipX, scaleX, scaleY, flashColor, now);
+  }
+
   ctx.fillStyle = CONFIG.colors.light;
   ctx.font = "12px Arial";
-  ctx.fillText("Jin-Woo", player.x - 1, player.y - 6);
+  ctx.fillText("Jin-Woo", player.x + hitShakeX, player.y - 6 + bobY);
   if (isDashActive(now)) {
     const trailAlpha = 0.35 + Math.sin(now / 35) * 0.15;
     ctx.save();
@@ -942,27 +1208,41 @@ function drawPlayer(now) {
   }
 }
 
-// Renderiza inimigos com nome e barra de vida.
-function drawEnemies() {
+// Renderiza inimigos com flip de direção, pulso de enraivecimento e flash de dano.
+function drawEnemies(now) {
   const spriteMap = { creature: sprites.creature, sentinel: sprites.sentinel, boss: sprites.boss };
-  const spriteFallbackMap = { creature: sprites.creatureFallback, sentinel: sprites.sentinelFallback, boss: sprites.bossFallback };
   const enemyName = { creature: "Goblin", sentinel: "Mago", boss: "Beru" };
   for (const enemy of GAME.enemies) {
-    const enemySprite = enemy.type === "boss" ? sprites.boss : spriteMap[enemy.type];
-    const enemyFallback = spriteFallbackMap[enemy.type];
+    const enemySprite = spriteMap[enemy.type] || sprites.bossFallback;
     const isCreature = enemy.type === "creature";
     const isSentinel = enemy.type === "sentinel";
-    const renderX = isCreature ? enemy.x - 12 : isSentinel ? enemy.x - 14 : enemy.x;
-    const renderY = isCreature ? enemy.y - 34 : isSentinel ? enemy.y - 42 : enemy.y;
-    const renderWidth = isCreature ? enemy.width + 24 : isSentinel ? enemy.width + 28 : enemy.width;
-    const renderHeight = isCreature ? enemy.height + 24 : isSentinel ? enemy.height + 30 : enemy.height;
+    const isBoss = enemy.type === "boss";
+    const renderW = isCreature ? enemy.width + 24 : isSentinel ? enemy.width + 28 : enemy.width + 24;
+    const renderH = isCreature ? enemy.height + 24 : isSentinel ? enemy.height + 30 : enemy.height + 24;
+    const renderX = isCreature ? enemy.x - 12 : isSentinel ? enemy.x - 14 : enemy.x - 12;
+    const renderY = isCreature ? enemy.y - 34 : isSentinel ? enemy.y - 42 : enemy.y - 12;
     const barY = isCreature ? enemy.y - 24 : isSentinel ? enemy.y - 22 : enemy.y - 10;
     const labelY = isCreature ? enemy.y - 28 : isSentinel ? enemy.y - 26 : enemy.y - 14;
-    const drewBoss = enemy.type === "boss" && drawSprite(enemySprite, enemy.x - 12, enemy.y - 12, enemy.width + 24, enemy.height + 24);
-    if ((!drewBoss && !drawSprite(enemySprite, renderX, renderY, renderWidth, renderHeight)) && !drawSprite(enemyFallback, renderX, renderY, renderWidth, renderHeight)) {
-      ctx.fillStyle = enemy.color;
-      ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
-    }
+
+    drawGroundShadow(enemy.x, enemy.width, enemy.y, enemy.height, 0.32);
+
+    // Flip: inimigos viram em direção ao jogador
+    const facingLeft = (player.x + player.width / 2) < (enemy.x + enemy.width / 2);
+
+    // Beru enraivecido: pulso de escala e flash vermelho
+    const hpRatio = enemy.hp / enemy.maxHp;
+    const enraged = isBoss && hpRatio <= 0.45;
+    const bossScale = enraged ? 1 + Math.sin((now || performance.now()) / 120) * 0.04 : 1;
+    const bossFlash = enraged ? `rgba(255,50,50,${0.15 + Math.sin((now || performance.now()) / 80) * 0.1})` : null;
+
+    // Flash ao tomar dano
+    const hitFlash = (enemy.hitFlashUntil && (now || performance.now()) < enemy.hitFlashUntil)
+      ? 'rgba(255,255,255,0.7)' : bossFlash;
+
+    const cx = renderX + renderW / 2;
+    const cy = renderY + renderH / 2;
+    drawSpriteAnimated(enemySprite, cx, cy, renderW, renderH, facingLeft, bossScale, bossScale, hitFlash, now);
+
     const lifeRatio = Math.max(0, enemy.hp / enemy.maxHp);
     ctx.fillStyle = CONFIG.colors.enemy_bar;
     ctx.fillRect(enemy.x, barY, enemy.width, 6);
@@ -1356,7 +1636,7 @@ function draw(now) {
   drawHazards();
   drawCrystals(now);
   drawPortal(now);
-  drawEnemies();
+  drawEnemies(now);
   drawProjectiles(now);
   drawParticles();
   drawPlayer(now);
@@ -1386,6 +1666,7 @@ function restartGame() {
   });
 
   setPhase(1);
+  PLAYER_ANIM.current = 'idle'; PLAYER_ANIM.frame = 0; PLAYER_ANIM.locked = false; PLAYER_ANIM.lockUntil = 0;
   setMessage("Pressione Enter para iniciar a jornada.", 999999);
 }
 
