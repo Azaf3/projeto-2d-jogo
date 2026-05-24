@@ -13,7 +13,29 @@ const keys = {
 };
 
 // Plataforma superior usada para salto tático.
-const TOP_PLATFORM = { x: 300, y: 274, width: 140, height: 12 };
+// Plataformas por fase — cada fase tem layout diferente
+const PHASE_PLATFORMS = {
+  1: [
+    { x: 180, y: 230, width: 120, height: 14 },
+    { x: 410, y: 210, width: 100, height: 14 },
+    { x: 570, y: 235, width: 90,  height: 14 },
+  ],
+  2: [
+    { x: 150, y: 230, width: 110, height: 14 },
+    { x: 400, y: 210, width: 130, height: 14 },
+  ],
+  3: [
+    { x: 120, y: 230, width: 90,  height: 14 },
+    { x: 340, y: 205, width: 120, height: 14 },
+    { x: 560, y: 230, width: 110, height: 14 },
+  ],
+  4: [
+    { x: 160, y: 225, width: 100, height: 14 },
+    { x: 400, y: 205, width: 140, height: 14 },
+    { x: 570, y: 230, width: 90,  height: 14 },
+  ],
+};
+const TOP_PLATFORM = { x: 300, y: 274, width: 140, height: 12 }; // fallback
 
 // Estado do paralaxe: offset acumulado por camada.
 const PARALLAX = {
@@ -26,34 +48,10 @@ const PARALLAX = {
 
 // Sistema de animação — sheet: 1536x1024
 // Row 0 (y=66-212):  WALK  — 10 frames, step=139
-// Row 1 (y=276-395): RUN   — 8 frames, step=140 | ATTACK — 2 frames grandes
-// Row 2 (y=465-589): DASH  — 6 frames, step=261
-// Row 3 (y=654-850): SHIELD+BURST — frames grandes
-// Row 4 (y=876-979): DEATH — 1 frame longo
-const SHEET_W = 1536;
-const SHEET_H = 1024;
-
-// Cada animação define seus frames com posição exata (x,y,w,h)
-const ANIM_DEFS = {
-  walk:   { frames: buildFrames(66, 212, 76, 139, 10, 110),   fps: 12, loop: true  },
-  run:    { frames: buildFrames(276,395, 79, 140,  8, 110),   fps: 16, loop: true  },
-  attack: { frames: buildFrames(276,395, 973,162,  2, 160),   fps: 12, loop: false },
-  dash:   { frames: buildFrames(465,589, 119,261,  6, 200),   fps: 16, loop: false },
-  shield: { frames: [
-    {x:53,  y:654, w:117, h:196},
-    {x:174, y:654, w:116, h:196},
-    {x:294, y:654, w:280, h:196},
-    {x:767, y:654, w:280, h:196},
-  ], fps: 10, loop: false },
-  burst:  { frames: [
-    {x:294, y:654, w:280, h:196},
-    {x:767, y:654, w:300, h:196},
-    {x:1132,y:654, w:200, h:196},
-    {x:1132,y:654, w:370, h:196},
-  ], fps: 10, loop: false },
-  death:  { frames: [{x:94, y:876, w:764, h:103}], fps: 8, loop: false },
-  idle:   { frames: buildFrames(66, 212, 76, 139, 4, 110),    fps: 6,  loop: true  },
-};
+// Row 1 (y=276-395): RUN+ATTACK
+// Row 2 (y=465-589): DASH
+// Row 3 (y=654-850): SHIELD+BURST
+// Row 4 (y=876-979): DEATH
 
 function buildFrames(y1, y2, xStart, step, count, w) {
   const h = y2 - y1;
@@ -65,6 +63,28 @@ function buildFrames(y1, y2, xStart, step, count, w) {
     h: h
   }));
 }
+
+const ANIM_DEFS = {
+  idle:   { frames: buildFrames(66, 212,  76, 139,  4, 110), fps:  6, loop: true  },
+  walk:   { frames: buildFrames(66, 212,  76, 139, 10, 110), fps: 12, loop: true  },
+  run:    { frames: buildFrames(276,395,  79, 140,  8, 110), fps: 16, loop: true  },
+  attack: { frames: buildFrames(276,395, 973, 162,  2, 160), fps: 12, loop: false },
+  dash:   { frames: buildFrames(465,589, 119, 261,  6, 200), fps: 16, loop: false },
+  shield: { frames: [
+    {x:  53, y:654, w:117, h:196},
+    {x: 174, y:654, w:116, h:196},
+    {x: 294, y:654, w:280, h:196},
+    {x: 767, y:654, w:280, h:196},
+  ], fps: 10, loop: false },
+  burst: { frames: [
+    {x: 294, y:654, w:280, h:196},
+    {x: 767, y:654, w:300, h:196},
+    {x:1132, y:654, w:200, h:196},
+    {x:1132, y:654, w:370, h:196},
+  ], fps: 10, loop: false },
+  hit:   { frames: buildFrames(66, 212, 76, 139, 2, 110), fps: 14, loop: false },
+  death: { frames: [{x:94, y:876, w:400, h:103}],         fps:  8, loop: false },
+};
 
 const PLAYER_ANIM = {
   current: 'idle',
@@ -114,9 +134,8 @@ function updateAnim(deltaTime, now) {
 function chooseAnim(now) {
   if (PLAYER_ANIM.locked && now < PLAYER_ANIM.lockUntil) return;
   if (GAME.lose) { setAnim('death', now); return; }
-  if (!player.grounded && player.vy < 0) { setAnim('jump', now); return; }
-  if (!player.grounded && player.vy >= 0) { setAnim('fall', now); return; }
-  if (isDashActive(now)) { setAnim('run', now); return; }
+  if (!player.grounded) { setAnim('run', now); return; }
+  if (isDashActive(now)) { setAnim('dash', now); return; }
   if (keys.left || keys.right) { setAnim('walk', now); return; }
   setAnim('idle', now);
 }
@@ -153,9 +172,6 @@ const sprites = {
   backgroundPhase2: loadSprite("assets/images/mapa-nv2.png"),
   backgroundPhase3: loadSprite("assets/images/mapa-nv3.png"),
   backgroundFinal: loadSprite("assets/images/mapa-final.png"),
-  protagonistPhase1: loadSprite("assets/images/sungj-nv1.png"),
-  protagonistPhase2: loadSprite("assets/images/sungj-nv2.png"),
-  protagonistPhase3: loadSprite("assets/images/sungj-nv3.png"),
   protagonistFallback: loadSprite("assets/images/lucio.svg"),
   creature: loadSprite("assets/images/globlin.png"),
   creatureFallback: loadSprite("assets/images/enemy_creature.svg"),
@@ -168,7 +184,20 @@ const sprites = {
   portal: loadSprite("assets/images/portal1.png"),
   portalPhase2: loadSprite("assets/images/portal-nv2.png"),
   portalPhase3: loadSprite("assets/images/portal-nv3.png"),
-  jinwooSheet: loadSprite("assets/images/jinwoo-sheet.png")
+  jinwooSheet: loadSprite("assets/images/jinwoo-sheet.png"),
+  beruSheet: loadSprite("assets/images/beru-sheet.png"),
+  tileset: loadSprite("assets/images/Tilesetv3.png"),
+  torch: loadSprite("assets/images/spr_torch.png"),
+  uiHpFrame:    loadSprite("assets/ui/hp-bar-frame.png"),
+  uiMpFrame:    loadSprite("assets/ui/mp-bar-frame.png"),
+  uiXpFrame:    loadSprite("assets/ui/xp-bar-frame.png"),
+  uiBossFrame:  loadSprite("assets/ui/boss-bar-frame.png"),
+  uiPanel:      loadSprite("assets/ui/panel-frame.png"),
+  uiLevelBadge: loadSprite("assets/ui/level-badge.png"),
+  uiSkillK:     loadSprite("assets/ui/skill-k.png"),
+  uiSkillX:     loadSprite("assets/ui/skill-x.png"),
+  uiSkillC:     loadSprite("assets/ui/skill-c.png"),
+  uiSkillV:     loadSprite("assets/ui/skill-v.png"),
 };
 
 // Carrega imagem com cache-buster para evitar sprite antigo.
@@ -177,6 +206,124 @@ function loadSprite(src) {
   const queryJoin = src.includes("?") ? "&" : "?";
   image.src = `${src}${queryJoin}v=${ASSET_CACHE_BUSTER}`;
   return image;
+}
+
+
+// Sistema de som sintético via Web Audio API.
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new AudioCtx();
+  return audioCtx;
+}
+
+function playSound(type) {
+  try {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    const now = ctx.currentTime;
+
+    if (type === 'shoot') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.12);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.start(now); osc.stop(now + 0.12);
+    } else if (type === 'hit') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.exponentialRampToValueAtTime(60, now + 0.15);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.start(now); osc.stop(now + 0.15);
+    } else if (type === 'dash') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.exponentialRampToValueAtTime(600, now + 0.1);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.start(now); osc.stop(now + 0.1);
+    } else if (type === 'burst') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(80, now);
+      osc.frequency.exponentialRampToValueAtTime(400, now + 0.2);
+      osc.frequency.exponentialRampToValueAtTime(60, now + 0.5);
+      gain.gain.setValueAtTime(0.35, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc.start(now); osc.stop(now + 0.5);
+    } else if (type === 'crystal') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(1320, now + 0.15);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.start(now); osc.stop(now + 0.2);
+    } else if (type === 'levelup') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.setValueAtTime(550, now + 0.1);
+      osc.frequency.setValueAtTime(660, now + 0.2);
+      osc.frequency.setValueAtTime(880, now + 0.3);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.start(now); osc.stop(now + 0.45);
+    } else if (type === 'portal') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(200, now);
+      osc.frequency.exponentialRampToValueAtTime(800, now + 0.3);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.start(now); osc.stop(now + 0.3);
+    } else if (type === 'enemy_die') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.25);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      osc.start(now); osc.stop(now + 0.25);
+    }
+  } catch(e) {}
+}
+
+
+// Sistema de combo: hits consecutivos multiplicam pontos.
+const COMBO = { count: 0, timer: 0, maxTimer: 2200, multiplier: 1 };
+
+function addComboHit(now) {
+  COMBO.count += 1;
+  COMBO.timer = COMBO.maxTimer;
+  COMBO.multiplier = Math.min(8, 1 + Math.floor(COMBO.count / 3));
+}
+
+function updateCombo(deltaTime) {
+  if (COMBO.timer > 0) {
+    COMBO.timer -= deltaTime;
+    if (COMBO.timer <= 0) {
+      COMBO.count = 0;
+      COMBO.multiplier = 1;
+    }
+  }
+}
+
+function drawCombo(now) {
+  if (COMBO.count < 2) return;
+  const alpha = Math.min(1, COMBO.timer / 500);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = `bold ${18 + COMBO.multiplier * 2}px Arial`;
+  ctx.fillStyle = COMBO.multiplier >= 4 ? '#fb7185' : COMBO.multiplier >= 2 ? '#fde68a' : '#a5f3fc';
+  ctx.shadowColor = ctx.fillStyle;
+  ctx.shadowBlur = 12;
+  ctx.textAlign = 'center';
+  ctx.fillText(`${COMBO.count} HIT! x${COMBO.multiplier}`, canvas.width / 2, 60);
+  ctx.textAlign = 'left';
+  ctx.restore();
 }
 
 // Desenha sprite quando a imagem está pronta.
@@ -206,7 +353,8 @@ const GAME = {
   enemies: [],
   crystals: [],
   hazards: [],
-  portal: { x: 610, y: 280, width: 86, height: 110, enabled: false },
+  portal: { x: 590, y: 250, width: 70, height: 90, enabled: false },
+  orbs: [],
   nightMode: false,
   nightTimer: 0,
   dayNightInterval: 8000,
@@ -238,9 +386,9 @@ const player = {
   height: 64,
   vx: 0,
   vy: 0,
-  speed: 3.4,
-  jumpForce: 10.8,
-  gravity: 0.48,
+  speed: 1.6,
+  jumpForce: 13.5,
+  gravity: 0.32,
   grounded: false,
   facing: 1,
   hp: 100,
@@ -340,9 +488,9 @@ function getScreenShakeOffset() {
 
 // Templates com status e tamanho dos inimigos.
 const ENEMY_TEMPLATES = {
-  creature: { width: 84, height: 84, maxHp: 65, speed: 1.4, damage: 10, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 0, color: "#b91c1c" },
-  sentinel: { width: 62, height: 96, maxHp: 95, speed: 0.75, damage: 13, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 1600, lastShotAt: 0, color: "#7c3aed" },
-  boss: { width: 130, height: 130, maxHp: 780, speed: 1.6, damage: 20, dir: -1, shotCooldown: 900, lastShotAt: 0, color: "#111827" }
+  creature: { width: 84, height: 84, maxHp: 65, speed: 0.8, damage: 10, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 0, color: "#b91c1c" },
+  sentinel: { width: 62, height: 96, maxHp: 95, speed: 0.45, damage: 13, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 1600, lastShotAt: 0, color: "#7c3aed" },
+  boss: { width: 130, height: 130, maxHp: 780, speed: 0.9, damage: 20, dir: -1, shotCooldown: 900, lastShotAt: 0, color: "#111827" }
 };
 
 // Configurações visuais e paleta de cores.
@@ -374,10 +522,10 @@ const CONFIG = {
 
 // Configuração de conteúdo de cada fase.
 const PHASE_CONFIG = {
-  1: { crystals: [[180, 340], [350, 340], [560, 340, true]], enemies: [["creature", 220, 356], ["creature", 560, 356]], message: "Dungeon 1 - Caverna: derrote os gobilins e avance.", messageTimer: 2600 },
-  2: { crystals: [[160, 340], [430, 300], [620, 340]], hazards: [[250, 390, 80, 15], [360, 390, 80, 15], [500, 390, 70, 15]], enemies: [["creature", 170, 356], ["sentinel", 500, 346]], message: "Dungeon 2 - Ruinas: elites guardam os portais.", messageTimer: 2600 },
-  3: { crystals: [[120, 340], [355, 260], [620, 340, true]], hazards: [[220, 390, 100, 15], [420, 390, 120, 15]], enemies: [["creature", 140, 356], ["sentinel", 390, 346], ["sentinel", 590, 346]], message: "Dungeon 3 - Abismo: sobrevivencia total.", messageTimer: 3000 },
-  4: { enemies: [["boss", 540, 300], ["creature", 240, 356]], hazards: [[170, 390, 160, 15], [400, 390, 140, 15]], message: "Dungeon Final: Beru apareceu no ninho.", messageTimer: 3200 }
+  1: { crystals: [[180, 310], [350, 310], [540, 310, true]], enemies: [["creature", 260, 300], ["creature", 480, 300]], message: "Dungeon 1 - Caverna: derrote os gobilins e avance.", messageTimer: 2600 },
+  2: { crystals: [[160, 310], [400, 310], [560, 310]], hazards: [[260, 370, 80, 12], [370, 370, 80, 12], [480, 370, 70, 12]], enemies: [["creature", 200, 300], ["sentinel", 460, 300]], message: "Dungeon 2 - Ruinas: elites guardam os portais.", messageTimer: 2600 },
+  3: { crystals: [[140, 310], [340, 240], [540, 310, true]], hazards: [[240, 370, 100, 12], [420, 370, 120, 12]], enemies: [["creature", 160, 300], ["sentinel", 380, 300], ["sentinel", 520, 300]], message: "Dungeon 3 - Abismo: sobrevivencia total.", messageTimer: 3000 },
+  4: { enemies: [["boss", 420, 260], ["creature", 200, 300]], hazards: [[180, 370, 140, 12], [380, 370, 140, 12]], message: "Dungeon Final: Beru apareceu no ninho.", messageTimer: 3200 }
 };
 
 // Aplica ganho de XP e subida de nível quando necessário.
@@ -391,6 +539,7 @@ function gainXp(value) {
     player.maxMana += 5;
     player.mana = Math.min(player.maxMana, player.mana + 20);
     setMessage(`Level Up! Nível ${GAME.level} - força aumentada.`, 1700);
+    playSound('levelup');
   }
 }
 
@@ -429,8 +578,201 @@ function createHazard(x, y, w, h) {
   return { x, y, width: w, height: h, damage: 12 };
 }
 
+// Cria orbe de recuperação dropado por inimigos.
+function dropOrb(x, y, type) {
+  GAME.orbs = GAME.orbs || [];
+  GAME.orbs.push({
+    x: x + (Math.random() * 30 - 15),
+    y: y,
+    vy: -3 - Math.random() * 2,
+    type, // 'mana' ou 'hp'
+    width: 14, height: 14,
+    collected: false,
+    pulse: Math.random() * Math.PI * 2
+  });
+}
+
+
+// ============================================================
+// SISTEMA DE TILEMAP — Dark Dungeon (Raou) 16x16px
+// Tile ID: 0=vazio, 1=chão pedra, 2=parede tijolo, 3=plataforma madeira
+//          4=chão madeira, 5=parede escura, 6=decoração tocha, 7=ponte
+// ============================================================
+const TILE_SIZE = 16;
+const TILE_SCALE = 2.5; // tiles renderizados em 40x40px
+const TS = TILE_SIZE;
+const TSR = Math.round(TILE_SIZE * TILE_SCALE); // tamanho renderizado
+
+// Mapeamento de tile ID -> posição no tileset (col, row, largura, altura em tiles)
+// Linhas/colunas são 1-indexed conforme o mapeamento do usuário
+const TILE_DEFS = {
+  1:  { sx: (5-1)*TS,  sy: (15-1)*TS, sw: TS, sh: TS }, // chão pedra roxa
+  2:  { sx: (1-1)*TS,  sy: (17-1)*TS, sw: TS, sh: TS }, // parede tijolo roxo
+  3:  { sx: (8-1)*TS,  sy: (9-1)*TS,  sw: TS, sh: TS }, // plataforma madeira
+  4:  { sx: (5-1)*TS,  sy: (32-1)*TS, sw: TS, sh: TS }, // piso madeira
+  5:  { sx: (12-1)*TS, sy: (24-1)*TS, sw: TS, sh: TS }, // parede escura
+  6:  { sx: (7-1)*TS,  sy: (25-1)*TS, sw: TS, sh: TS }, // tocha (decorativo)
+  7:  { sx: (6-1)*TS,  sy: (44-1)*TS, sw: TS, sh: TS }, // ponte/grade
+  8:  { sx: (11-1)*TS, sy: (39-1)*TS, sw: TS, sh: TS }, // piso dungeon escuro
+  9:  { sx: (9-1)*TS,  sy: (19-1)*TS, sw: TS, sh: TS }, // parede com janela
+};
+
+// Tiles sólidos para colisão
+const SOLID_TILES = new Set([1, 2, 3, 4, 5, 7, 8, 9]);
+// Tiles que são plataforma (colisão só de cima)
+const PLATFORM_TILES = new Set([3, 7]);
+
+// Mapas por fase — grade de tiles
+// Cada array é uma linha, da cima para baixo
+// Canvas = 730px x 430px, TILE renderizado = 40px
+// Grade: 18 colunas x 10 linhas aprox
+const PHASE_MAPS = {
+  // 0=vazio 1=chão pedra 2=parede tijolo 6=tocha 8=piso dungeon 9=parede janela
+  1: [
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,6,0,0,0,0,0,0,0,0,0,0,0,6,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2],
+  ],
+  2: [
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8],
+    [5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5],
+  ],
+  3: [
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,6,0,0,0,0,0,0,0,0,0,6,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9],
+  ],
+  4: [
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2],
+  ],
+};
+
+// Tocha animada
+const TORCH_ANIM = { frame: 0, timer: 0, fps: 8, frames: 3, frameW: 28, frameH: 27 };
+
+function updateTorchAnim(deltaTime) {
+  TORCH_ANIM.timer += deltaTime;
+  if (TORCH_ANIM.timer >= 1000 / TORCH_ANIM.fps) {
+    TORCH_ANIM.timer = 0;
+    TORCH_ANIM.frame = (TORCH_ANIM.frame + 1) % TORCH_ANIM.frames;
+  }
+}
+
+function getTileAt(col, row) {
+  const map = PHASE_MAPS[GAME.phase] || PHASE_MAPS[1];
+  if (row < 0 || row >= map.length || col < 0 || col >= map[0].length) return 0;
+  return map[row][col];
+}
+
+function getTileAtPixel(px, py) {
+  const col = Math.floor(px / TSR);
+  const row = Math.floor(py / TSR);
+  return getTileAt(col, row);
+}
+
+function isSolidAt(px, py) {
+  const tileId = getTileAtPixel(px, py);
+  return SOLID_TILES.has(tileId) && !PLATFORM_TILES.has(tileId);
+}
+
+function isPlatformAt(px, py) {
+  const tileId = getTileAtPixel(px, py);
+  return PLATFORM_TILES.has(tileId);
+}
+
+function drawTilemap() {
+  const map = PHASE_MAPS[GAME.phase] || PHASE_MAPS[1];
+  const sheet = sprites.tileset;
+  if (!sheet || !sheet.complete || sheet.naturalWidth === 0) return;
+
+  const gY = groundY();
+
+  for (let row = 0; row < map.length; row++) {
+    for (let col = 0; col < map[row].length; col++) {
+      const tileId = map[row][col];
+      if (tileId === 0) continue;
+
+      // Calcular posição real no canvas
+      // Linha 8 do mapa = groundY, linhas menores ficam acima
+      const GROUND_ROW = 8;
+      const dy = gY + (row - GROUND_ROW) * TSR;
+      const dx = col * TSR;
+
+      if (tileId === 6) {
+        // Tocha animada — posicionada como decoração nas paredes
+        const torch = sprites.torch;
+        if (torch && torch.complete && torch.naturalWidth > 0) {
+          ctx.drawImage(
+            torch,
+            TORCH_ANIM.frame * TORCH_ANIM.frameW, 0,
+            TORCH_ANIM.frameW, TORCH_ANIM.frameH,
+            dx, dy - TSR * 0.5, TSR, TSR
+          );
+          const glow = ctx.createRadialGradient(dx + TSR/2, dy, 2, dx + TSR/2, dy, TSR * 2);
+          glow.addColorStop(0, 'rgba(255,160,50,0.25)');
+          glow.addColorStop(1, 'rgba(255,100,0,0)');
+          ctx.save();
+          ctx.fillStyle = glow;
+          ctx.fillRect(dx - TSR, dy - TSR * 2, TSR * 3, TSR * 3);
+          ctx.restore();
+        }
+        continue;
+      }
+
+      const def = TILE_DEFS[tileId];
+      if (!def) continue;
+      ctx.drawImage(sheet, def.sx, def.sy, def.sw, def.sh, dx, dy, TSR, TSR);
+    }
+  }
+}
+
+function getTilemapGroundY() {
+  // Retorna o Y do topo da primeira linha de chão (linha 8, índice 7)
+  const map = PHASE_MAPS[GAME.phase] || PHASE_MAPS[1];
+  for (let row = map.length - 1; row >= 0; row--) {
+    // Procura de baixo para cima a primeira linha completamente sólida
+    const line = map[row];
+    const solidCount = line.filter(t => SOLID_TILES.has(t) && !PLATFORM_TILES.has(t)).length;
+    if (solidCount >= line.length * 0.7) {
+      return row * TSR;
+    }
+  }
+  return canvas.height - 80;
+}
+
 // Altura do chão jogável.
-const groundY = () => canvas.height - 30;
+const groundY = () => canvas.height - 55;
 // Verifica se o escudo está ativo agora.
 const isShieldActive = (now) => now < player.shieldActiveUntil;
 // Verifica se o dash está ativo agora.
@@ -450,7 +792,8 @@ function setPhase(phaseNumber) {
     nightTimer: 0
   });
   GAME.portal.enabled = false;
-  Object.assign(player, { x: 30, y: groundY() - player.height, vx: 0, vy: 0 });
+  GAME.orbs = [];
+  Object.assign(player, { x: 60, y: groundY() - player.height - 1, vx: 0, vy: 0 });
   PARALLAX.far = 0; PARALLAX.mid = 0; PARALLAX.near = 0; PARALLAX.lastPlayerX = 30;
 
   const config = PHASE_CONFIG[phaseNumber] || PHASE_CONFIG[4];
@@ -491,12 +834,14 @@ function unlockPortalIfReady() {
 
   const stats = crystalStats();
   if (stats.total > 0 && stats.collected === stats.total && GAME.enemies.length === 0) {
+    if (!GAME.portal.enabled) playSound('portal');
     GAME.portal.enabled = true;
   }
 }
 
 // Aplica dano no jogador com regras de proteção.
 function applyDamageToPlayer(amount, now) {
+  return; // MODO DE TESTE — sem dano
   if (now < player.invulnerableUntil) {
     return;
   }
@@ -505,8 +850,8 @@ function applyDamageToPlayer(amount, now) {
   player.hp -= damage;
   player.invulnerableUntil = now + 700;
   GAME.damageFlash = 160;
-  player.hitFlashUntil = now + 200;
   setAnimLocked('hit', now);
+  playSound('hit');
 
   if (player.hp <= 0) {
     player.hp = 0;
@@ -548,8 +893,8 @@ function shoot(now) {
 
   player.lastShotAt = now;
   player.mana -= player.shootCost;
-  player.abilityFlash = { color: 'rgba(253,230,138,0.55)', until: now + 120 };
   setAnimLocked('attack', now);
+  playSound('shoot');
 
   GAME.playerProjectiles.push({
     x: player.facing > 0 ? player.x + player.width : player.x - 12,
@@ -569,7 +914,6 @@ function useShield(now) {
 
   player.lastShieldAt = now;
   player.mana -= player.shieldCost;
-  player.abilityFlash = { color: 'rgba(165,243,252,0.6)', until: now + 200 };
   setAnimLocked('shield', now);
   player.shieldActiveUntil = now + 2000;
   spawnImpactParticles(player.x + player.width / 2, player.y + player.height / 2, {
@@ -591,8 +935,8 @@ function useDash(now) {
 
   player.lastDashAt = now;
   player.mana -= player.dashCost;
-  player.abilityFlash = { color: 'rgba(147,197,253,0.55)', until: now + 180 };
   setAnimLocked('dash', now);
+  playSound('dash');
   player.dashActiveUntil = now + 180;
   spawnImpactParticles(player.x + player.width / 2, player.y + player.height / 2, {
     count: 16,
@@ -612,8 +956,8 @@ function useMonarchBurst(now) {
 
   player.lastBurstAt = now;
   player.mana -= player.burstCost;
-  player.abilityFlash = { color: 'rgba(253,164,175,0.7)', until: now + 300 };
   setAnimLocked('burst', now);
+  playSound('burst');
   player.invulnerableUntil = Math.max(player.invulnerableUntil, now + 1200);
   GAME.burstWaveUntil = now + 520;
   GAME.burstWaveMaxRadius = 260;
@@ -676,7 +1020,7 @@ function useMonarchBurst(now) {
 function updatePlayer(now) {
   let speed = player.speed;
   if (isDashActive(now)) {
-    speed = player.speed * 2.7;
+    speed = player.speed * 2.2;
   }
 
   player.vx = 0;
@@ -727,21 +1071,25 @@ function updatePlayer(now) {
     player.grounded = true;
   }
 
-  if (
-    player.vy >= 0 &&
-    player.x + player.width > TOP_PLATFORM.x &&
-    player.x < TOP_PLATFORM.x + TOP_PLATFORM.width &&
-    player.y + player.height <= TOP_PLATFORM.y + 18 &&
-    player.y + player.height >= TOP_PLATFORM.y
-  ) {
-    player.y = TOP_PLATFORM.y - player.height;
-    player.vy = 0;
-    player.grounded = true;
+  const platforms = PHASE_PLATFORMS[GAME.phase] || PHASE_PLATFORMS[1];
+  for (const plat of platforms) {
+    if (
+      player.vy >= 0 &&
+      player.x + player.width > plat.x &&
+      player.x < plat.x + plat.width &&
+      player.y + player.height <= plat.y + 18 &&
+      player.y + player.height >= plat.y
+    ) {
+      player.y = plat.y - player.height;
+      player.vy = 0;
+      player.grounded = true;
+      break;
+    }
   }
 }
 
 // Move projéteis do jogador e aplica dano.
-function updatePlayerProjectiles() {
+function updatePlayerProjectiles(now) {
   for (let i = GAME.playerProjectiles.length - 1; i >= 0; i -= 1) {
     const projectile = GAME.playerProjectiles[i];
     projectile.x += projectile.speed;
@@ -766,11 +1114,26 @@ function updatePlayerProjectiles() {
         addScreenShake(1.8, 70);
         enemy.hp -= projectile.damage;
         enemy.hitFlashUntil = performance.now() + 150;
+        if (enemy.type === 'boss') setBeruAnim('damage', now);
+        addComboHit(now);
         hit = true;
 
         if (enemy.hp <= 0) {
           GAME.enemies.splice(j, 1);
           rewardEnemyDefeat(enemy);
+          playSound('enemy_die');
+          spawnImpactParticles(enemy.x + enemy.width/2, enemy.y + enemy.height/2, {
+            count: enemy.type === 'boss' ? 60 : 20,
+            color: enemy.type === 'boss' ? '#fb7185' : '#fde68a',
+            glowColor: enemy.type === 'boss' ? '#f43f5e' : '#f59e0b',
+            spread: enemy.type === 'boss' ? 7 : 4,
+            size: enemy.type === 'boss' ? 4.5 : 3,
+            lifetime: enemy.type === 'boss' ? 700 : 380
+          });
+          const dropX = enemy.x + enemy.width / 2;
+          const dropY = enemy.y + enemy.height / 2;
+          dropOrb(dropX, dropY, Math.random() > 0.5 ? 'mana' : 'hp');
+          if (enemy.type === 'boss') { dropOrb(dropX, dropY, 'hp'); dropOrb(dropX, dropY, 'mana'); }
         }
         break;
       }
@@ -917,6 +1280,7 @@ function updateCrystals() {
       GAME.score += crystal.secret ? 180 : 100;
       gainXp(crystal.secret ? 18 : 10);
       setMessage(crystal.secret ? "Item raro encontrado!" : "Item coletado!", 1200);
+      playSound('crystal');
     }
   }
 }
@@ -957,6 +1321,58 @@ function updateDayNight(deltaTime) {
   }
 }
 
+
+function updateOrbs() {
+  if (!GAME.orbs) return;
+  const gY = groundY();
+  for (let i = GAME.orbs.length - 1; i >= 0; i--) {
+    const orb = GAME.orbs[i];
+    if (orb.collected) { GAME.orbs.splice(i, 1); continue; }
+    orb.vy += 0.2;
+    orb.y += orb.vy;
+    if (orb.y + orb.height >= gY) { orb.y = gY - orb.height; orb.vy *= -0.4; }
+    if (rectsOverlap(orb, player)) {
+      orb.collected = true;
+      if (orb.type === 'hp') {
+        player.hp = Math.min(player.maxHp, player.hp + 15);
+      } else {
+        player.mana = Math.min(player.maxMana, player.mana + 20);
+      }
+      playSound('crystal');
+      spawnImpactParticles(orb.x, orb.y, {
+        count: 8, color: orb.type === 'hp' ? '#ef4444' : '#3b82f6',
+        glowColor: orb.type === 'hp' ? '#f97316' : '#38bdf8',
+        spread: 2.5, size: 2, lifetime: 220
+      });
+    }
+  }
+}
+
+function drawOrbs(now) {
+  if (!GAME.orbs) return;
+  for (const orb of GAME.orbs) {
+    if (orb.collected) continue;
+    orb.pulse = (orb.pulse || 0) + 0.08;
+    const pulse = 0.7 + Math.sin(orb.pulse) * 0.3;
+    const color = orb.type === 'hp' ? '#ef4444' : '#3b82f6';
+    const glow  = orb.type === 'hp' ? '#f97316' : '#38bdf8';
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(orb.x + orb.width/2, orb.y + orb.height/2, 7, 0, Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha = 0.6 * pulse;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(orb.x + orb.width/2 - 2, orb.y + orb.height/2 - 2, 2.5, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 // Reduz timer sem deixar ficar negativo.
 function updateTimer(val, dt) {
   return Math.max(0, val - dt);
@@ -977,7 +1393,7 @@ function update(deltaTime, now) {
   if (!GAME.running) return;
 
   updatePlayer(now);
-  updatePlayerProjectiles();
+  updatePlayerProjectiles(now);
   updateEnemyProjectiles(now);
   updateEnemies(now);
   updateCrystals();
@@ -987,6 +1403,11 @@ function update(deltaTime, now) {
   unlockPortalIfReady();
   updatePortal();
   player.mana = Math.min(player.maxMana, player.mana + 0.035 * deltaTime);
+  updateTorchAnim(deltaTime);
+  const boss = GAME.enemies.find(e => e.type === 'boss');
+  if (boss) updateBeruAnim(deltaTime, now, boss);
+  updateCombo(deltaTime);
+  updateOrbs();
   chooseAnim(now);
   updateAnim(deltaTime, now);
 }
@@ -1005,23 +1426,14 @@ function drawParallaxLayer(color, stripeH, yStart, offsetX, alpha, tileW) {
 
 // Desenha fundo e elementos de cenário da fase com paralaxe.
 function drawBackground() {
-  const customBgSpriteByPhase = {
-    1: sprites.backgroundPhase1,
-    2: sprites.backgroundPhase2,
-    3: sprites.backgroundPhase3,
-    [GAME.maxPhase]: sprites.backgroundFinal
-  };
-  const customBgSprite = customBgSpriteByPhase[GAME.phase] || null;
-  const drewCustomBackground = customBgSprite ? drawSprite(customBgSprite, 0, 0, canvas.width, canvas.height) : false;
-  const bgSprite = GAME.phase >= 3 || GAME.nightMode ? sprites.backgroundNight : sprites.backgroundDay;
   const theme = PHASE_THEME[GAME.phase] || PHASE_THEME[1];
-  if (!drewCustomBackground && !drawSprite(bgSprite, 0, 0, canvas.width, canvas.height)) {
-    const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    g.addColorStop(0, theme.skyTop);
-    g.addColorStop(1, theme.skyBottom);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
+  const drewCustomBackground = false;
+  // Gradiente de fundo baseado no tema da fase
+  const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  g.addColorStop(0, theme.skyTop);
+  g.addColorStop(1, theme.skyBottom);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const gY = groundY();
 
@@ -1051,41 +1463,63 @@ function drawBackground() {
   }
 
   const pulse = 0.5 + Math.sin(performance.now() / 240) * 0.5;
+  const SIDE_H = 10;
+  const platforms = PHASE_PLATFORMS[GAME.phase] || PHASE_PLATFORMS[1];
 
-  // Plataforma com face lateral (efeito 3D).
-  const SIDE_H = 8;
-  const platformGradient = ctx.createLinearGradient(
-    TOP_PLATFORM.x, TOP_PLATFORM.y,
-    TOP_PLATFORM.x + TOP_PLATFORM.width, TOP_PLATFORM.y + TOP_PLATFORM.height
-  );
-  platformGradient.addColorStop(0, theme.platform);
-  platformGradient.addColorStop(1, "#94a3b8");
-  ctx.fillStyle = platformGradient;
-  ctx.fillRect(TOP_PLATFORM.x, TOP_PLATFORM.y, TOP_PLATFORM.width, TOP_PLATFORM.height);
+  for (const plat of platforms) {
+    const { x, y, width, height } = plat;
 
-  // Face lateral inferior (profundidade 3D)
-  ctx.save();
-  ctx.fillStyle = "rgba(0,0,0,0.45)";
-  ctx.beginPath();
-  ctx.moveTo(TOP_PLATFORM.x, TOP_PLATFORM.y + TOP_PLATFORM.height);
-  ctx.lineTo(TOP_PLATFORM.x + TOP_PLATFORM.width, TOP_PLATFORM.y + TOP_PLATFORM.height);
-  ctx.lineTo(TOP_PLATFORM.x + TOP_PLATFORM.width + 4, TOP_PLATFORM.y + TOP_PLATFORM.height + SIDE_H);
-  ctx.lineTo(TOP_PLATFORM.x + 4, TOP_PLATFORM.y + TOP_PLATFORM.height + SIDE_H);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+    // Superfície superior com gradiente de pedra
+    const platG = ctx.createLinearGradient(x, y, x, y + height);
+    platG.addColorStop(0, '#94a3b8');
+    platG.addColorStop(0.3, theme.platform);
+    platG.addColorStop(1, '#1e293b');
+    ctx.fillStyle = platG;
+    ctx.fillRect(x, y, width, height);
 
-  ctx.save();
-  ctx.strokeStyle = theme.platformAccent;
-  ctx.lineWidth = 2;
-  ctx.globalAlpha = 0.45 + pulse * 0.4;
-  ctx.shadowColor = theme.platformAccent;
-  ctx.shadowBlur = 12 + pulse * 10;
-  ctx.strokeRect(TOP_PLATFORM.x - 1, TOP_PLATFORM.y - 1, TOP_PLATFORM.width + 2, TOP_PLATFORM.height + 2);
-  ctx.restore();
+    // Detalhes de textura (linhas de pedra)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+    ctx.lineWidth = 1;
+    for (let tx = x + 20; tx < x + width - 10; tx += 20) {
+      ctx.beginPath();
+      ctx.moveTo(tx, y + 2);
+      ctx.lineTo(tx, y + height - 2);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-  ctx.fillStyle = `rgba(255, 255, 255, ${0.16 + pulse * 0.2})`;
-  ctx.fillRect(TOP_PLATFORM.x + 2, TOP_PLATFORM.y + 1, TOP_PLATFORM.width - 4, 2);
+    // Face lateral inferior 3D
+    ctx.save();
+    const sideG = ctx.createLinearGradient(x, y + height, x, y + height + SIDE_H);
+    sideG.addColorStop(0, '#334155');
+    sideG.addColorStop(1, '#0f172a');
+    ctx.fillStyle = sideG;
+    ctx.beginPath();
+    ctx.moveTo(x, y + height);
+    ctx.lineTo(x + width, y + height);
+    ctx.lineTo(x + width + 4, y + height + SIDE_H);
+    ctx.lineTo(x + 4, y + height + SIDE_H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Borda brilhante no topo
+    ctx.save();
+    ctx.fillStyle = `rgba(255,255,255,${0.25 + pulse * 0.15})`;
+    ctx.fillRect(x + 2, y, width - 4, 2);
+    ctx.restore();
+
+    // Glow colorido por fase
+    ctx.save();
+    ctx.globalAlpha = 0.3 + pulse * 0.2;
+    ctx.strokeStyle = theme.platformAccent;
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = theme.platformAccent;
+    ctx.shadowBlur = 8 + pulse * 6;
+    ctx.strokeRect(x, y, width, height);
+    ctx.restore();
+  }
 
   if (!drewCustomBackground) {
     ctx.fillStyle = "rgba(15, 23, 42, 0.4)";
@@ -1127,12 +1561,12 @@ function drawSpriteAnimated(image, cx, cy, w, h, flipX, scaleX, scaleY, flashCol
   ctx.scale(scaleX, scaleY);
   if (image && image.complete && image.naturalWidth > 0) {
     ctx.drawImage(image, -w / 2, -h / 2, w, h);
-  }
-  if (flashColor) {
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = flashColor;
-    ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.globalCompositeOperation = 'source-over';
+    if (flashColor) {
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = flashColor;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
   ctx.restore();
 }
@@ -1154,23 +1588,17 @@ function drawPlayer(now) {
   const hitShakeX = (now < player.hitFlashUntil) ? (Math.random() * 6 - 3) : 0;
 
   // Flash de habilidade ou dano
-  let flashColor = null;
-  if (now < player.hitFlashUntil) flashColor = 'rgba(255,80,80,0.65)';
-  else if (player.abilityFlash && now < player.abilityFlash.until) flashColor = player.abilityFlash.color;
+  const flashColor = null;
 
   const flipX = player.facing < 0;
 
   const cx = player.x + player.width / 2 + hitShakeX;
-  const cy = player.y + bobY;
+  const cy = player.y + player.height / 2 + bobY;
 
   const usedSheet = drawJinwooFrame(cx, cy, scaleX, scaleY, flipX, flashColor);
 
-  if (!usedSheet) {
-    // Fallback: sprite antigo centralizado
-    const isPhase1 = GAME.phase === 1;
-    const isPhase2 = GAME.phase === 2;
-    const spr = isPhase1 ? sprites.protagonistPhase1 : isPhase2 ? sprites.protagonistPhase2 : sprites.protagonistPhase3;
-    drawSpriteAnimated(spr, cx, cy, 108, 122, flipX, scaleX, scaleY, flashColor, now);
+  if (!usedSheet && sprites.protagonistFallback && sprites.protagonistFallback.complete && sprites.protagonistFallback.naturalWidth > 0) {
+    drawSpriteAnimated(sprites.protagonistFallback, cx, cy, 60, 80, flipX, scaleX, scaleY, flashColor, now);
   }
 
   ctx.fillStyle = CONFIG.colors.light;
@@ -1208,6 +1636,112 @@ function drawPlayer(now) {
   }
 }
 
+
+// Sistema de animação do Beru
+const BERU_ANIMS = {
+  idle:    { x:0,   y:64,  fw:128, fh:112, frames:6, fps:5,  loop:true  },
+  walk:    { x:0,   y:238, fw:128, fh:84,  frames:6, fps:6,  loop:true  },
+  run:     { x:768, y:238, fw:153, fh:84,  frames:5, fps:8,  loop:true  },
+  damage:  { x:768, y:608, fw:153, fh:86,  frames:5, fps:8,  loop:false },
+  death:   { x:0,   y:724, fw:384, fh:77,  frames:4, fps:5,  loop:false },
+  enraged: { x:768, y:875, fw:153, fh:86,  frames:5, fps:8,  loop:true  },
+};
+
+const BERU_STATE = {
+  current: 'idle',
+  frame: 0,
+  timer: 0,
+  locked: false,
+  lockUntil: 0,
+  attackTimer: 0,
+};
+
+function updateBeruAnim(deltaTime, now, enemy) {
+  if (!enemy) return;
+  const hpRatio = enemy.hp / enemy.maxHp;
+  const enraged = hpRatio <= 0.45;
+
+  // Unlock
+  if (BERU_STATE.locked && now >= BERU_STATE.lockUntil) {
+    BERU_STATE.locked = false;
+  }
+
+  // Escolher animação baseada no estado
+  if (!BERU_STATE.locked) {
+    const dx = Math.abs(player.x - enemy.x);
+    if (enraged) {
+      BERU_STATE.current = dx < 150 ? 'enraged' : 'run';
+    } else {
+      BERU_STATE.current = dx < 300 ? 'walk' : 'idle';
+    }
+  }
+
+  // Avançar frame
+  const def = BERU_ANIMS[BERU_STATE.current] || BERU_ANIMS.idle;
+  BERU_STATE.timer += deltaTime;
+  const dur = 1000 / def.fps;
+  if (BERU_STATE.timer >= dur) {
+    BERU_STATE.timer -= dur;
+    if (BERU_STATE.frame < def.frames - 1) {
+      BERU_STATE.frame++;
+    } else if (def.loop) {
+      BERU_STATE.frame = 0;
+    }
+  }
+}
+
+function setBeruAnim(name, now) {
+  const def = BERU_ANIMS[name];
+  if (!def) return;
+  BERU_STATE.current = name;
+  BERU_STATE.frame = 0;
+  BERU_STATE.timer = 0;
+  BERU_STATE.locked = true;
+  BERU_STATE.lockUntil = now + (def.frames / def.fps) * 1000;
+}
+
+function drawBeruSprite(enemy, now) {
+  const sheet = sprites.beruSheet;
+  if (!sheet || !sheet.complete || sheet.naturalWidth === 0) return false;
+
+  const def = BERU_ANIMS[BERU_STATE.current] || BERU_ANIMS.idle;
+  const frameIdx = Math.min(BERU_STATE.frame, def.frames - 1);
+  const sx = def.x + frameIdx * def.fw;
+  const sy = def.y;
+
+  // Escalar para o tamanho do boss no jogo
+  const scale = enemy.height / def.fh;
+  const dw = Math.round(def.fw * scale);
+  const dh = enemy.height;
+
+  const hpRatio = enemy.hp / enemy.maxHp;
+  const enraged = hpRatio <= 0.45;
+  const facingLeft = (player.x + player.width / 2) < (enemy.x + enemy.width / 2);
+
+  ctx.save();
+  ctx.translate(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2);
+  if (facingLeft) ctx.scale(-1, 1);
+
+  // Pulso de escala quando enraivecido
+  if (enraged) {
+    const pulse = 1 + Math.sin(now / 120) * 0.03;
+    ctx.scale(pulse, pulse);
+  }
+
+  ctx.drawImage(sheet, sx, sy, def.fw, def.fh, -dw/2, -dh/2, dw, dh);
+
+  // Flash vermelho quando enraivecido
+  if (enraged) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = `rgba(255,0,0,${0.12 + Math.sin(now/80)*0.08})`;
+    ctx.fillRect(-dw/2, -dh/2, dw, dh);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  ctx.restore();
+  return true;
+}
+
 // Renderiza inimigos com flip de direção, pulso de enraivecimento e flash de dano.
 function drawEnemies(now) {
   const spriteMap = { creature: sprites.creature, sentinel: sprites.sentinel, boss: sprites.boss };
@@ -1241,7 +1775,10 @@ function drawEnemies(now) {
 
     const cx = renderX + renderW / 2;
     const cy = renderY + renderH / 2;
-    drawSpriteAnimated(enemySprite, cx, cy, renderW, renderH, facingLeft, bossScale, bossScale, hitFlash, now);
+    const drewBeru = isBoss && drawBeruSprite(enemy, now);
+    if (!drewBeru) {
+      drawSpriteAnimated(enemySprite, cx, cy, renderW, renderH, facingLeft, bossScale, bossScale, hitFlash, now);
+    }
 
     const lifeRatio = Math.max(0, enemy.hp / enemy.maxHp);
     ctx.fillStyle = CONFIG.colors.enemy_bar;
@@ -1254,23 +1791,132 @@ function drawEnemies(now) {
   }
 }
 
-// Renderiza cristais com brilho pulsante.
+// Desenha cristal estilo diamante com facetas e brilho.
+function drawCrystalShape(cx, cy, w, h, color, glowColor, pulse, now) {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Sombra no chão
+  ctx.save();
+  ctx.globalAlpha = 0.25 * pulse;
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.beginPath();
+  ctx.ellipse(0, h * 0.55, w * 0.45, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Glow externo
+  ctx.save();
+  ctx.globalAlpha = 0.35 * pulse;
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = glowColor;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, w * 0.55, h * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Corpo do cristal (forma de diamante)
+  const hw = w / 2, hh = h / 2;
+  ctx.save();
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 10;
+
+  // Face principal
+  const bodyG = ctx.createLinearGradient(-hw, -hh, hw, hh);
+  bodyG.addColorStop(0, 'rgba(255,255,255,0.9)');
+  bodyG.addColorStop(0.25, color);
+  bodyG.addColorStop(0.75, glowColor);
+  bodyG.addColorStop(1, 'rgba(0,0,0,0.4)');
+  ctx.fillStyle = bodyG;
+  ctx.beginPath();
+  ctx.moveTo(0, -hh);        // topo
+  ctx.lineTo(hw, 0);         // direita
+  ctx.lineTo(0, hh);         // base
+  ctx.lineTo(-hw, 0);        // esquerda
+  ctx.closePath();
+  ctx.fill();
+
+  // Faceta superior esquerda
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(0, -hh);
+  ctx.lineTo(-hw * 0.5, -hh * 0.1);
+  ctx.lineTo(-hw, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Faceta superior direita
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.beginPath();
+  ctx.moveTo(0, -hh);
+  ctx.lineTo(hw * 0.5, -hh * 0.1);
+  ctx.lineTo(hw, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Reflexo interno
+  ctx.fillStyle = `rgba(255,255,255,${0.15 + pulse * 0.2})`;
+  ctx.beginPath();
+  ctx.moveTo(-hw * 0.2, -hh * 0.6);
+  ctx.lineTo(hw * 0.1, -hh * 0.2);
+  ctx.lineTo(-hw * 0.1, hh * 0.1);
+  ctx.lineTo(-hw * 0.35, -hh * 0.2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Borda brilhante
+  ctx.strokeStyle = `rgba(255,255,255,${0.4 + pulse * 0.3})`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, -hh);
+  ctx.lineTo(hw, 0);
+  ctx.lineTo(0, hh);
+  ctx.lineTo(-hw, 0);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+
+  // Brilho no topo (estrela)
+  if (pulse > 0.7) {
+    const starAlpha = (pulse - 0.7) / 0.3;
+    ctx.save();
+    ctx.globalAlpha = starAlpha * 0.8;
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 8;
+    const ss = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -hh - ss); ctx.lineTo(0.8, -hh - 0.8);
+    ctx.lineTo(ss, -hh); ctx.lineTo(0.8, -hh + 0.8);
+    ctx.lineTo(0, -hh + ss); ctx.lineTo(-0.8, -hh + 0.8);
+    ctx.lineTo(-ss, -hh); ctx.lineTo(-0.8, -hh - 0.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+// Renderiza cristais animados estilo diamante.
 function drawCrystals(now) {
   for (const crystal of GAME.crystals) {
-    if (crystal.collected) {
-      continue;
-    }
+    if (crystal.collected) continue;
 
-    const pulse = 0.5 + Math.sin(now / 220) * 0.5;
-    ctx.globalAlpha = 0.65 + pulse * 0.35;
-    const crystalSprite = crystal.secret ? sprites.crystalSecret : sprites.crystal;
-    const drewSprite = drawSprite(crystalSprite, crystal.x, crystal.y, crystal.width, crystal.height);
+    const pulse = 0.5 + Math.sin(now / 220 + crystal.x * 0.01) * 0.5;
+    const floatY = Math.sin(now / 600 + crystal.x * 0.02) * 4;
 
-    if (!drewSprite) {
-      ctx.fillStyle = crystal.color;
-      ctx.fillRect(crystal.x, crystal.y, crystal.width, crystal.height);
+    const cx = crystal.x + crystal.width / 2;
+    const cy = crystal.y + crystal.height / 2 + floatY;
+    const w = crystal.width * 1.4;
+    const h = crystal.height * 1.4;
+
+    if (crystal.secret) {
+      drawCrystalShape(cx, cy, w * 1.2, h * 1.2, '#f59e0b', '#fbbf24', pulse, now);
+    } else {
+      drawCrystalShape(cx, cy, w, h, '#60a5fa', '#93c5fd', pulse, now);
     }
-    ctx.globalAlpha = 1;
   }
 }
 
@@ -1348,28 +1994,155 @@ function drawParticles() {
   }
 }
 
-// Renderiza portal bloqueado/ativo.
+// Portal animado com efeito de energia giratória.
 function drawPortal(now) {
   const p = GAME.portal;
-  const portalSprite = GAME.phase === 2 ? sprites.portalPhase2 : GAME.phase >= 3 ? sprites.portalPhase3 : sprites.portal;
-  if (!drawSprite(portalSprite, p.x, p.y, p.width, p.height)) {
-    ctx.fillStyle = p.enabled ? CONFIG.colors.portal_on : CONFIG.colors.portal_off;
-    ctx.fillRect(p.x, p.y, p.width, p.height);
-  } else if (!p.enabled) {
-    ctx.fillStyle = "rgba(71, 85, 105, 0.45)";
-    ctx.fillRect(p.x, p.y, p.width, p.height);
+  const cx = p.x + p.width / 2;
+  const cy = p.y + p.height / 2;
+  const rx = p.width / 2;
+  const ry = p.height / 2;
+  const t = now / 1000;
+  const enabled = p.enabled;
+
+  // Cores por fase
+  const phaseColors = {
+    1: { inner: '#a78bfa', outer: '#6d28d9', glow: '#7c3aed', ring: '#c4b5fd' },
+    2: { inner: '#38bdf8', outer: '#0369a1', glow: '#0ea5e9', ring: '#7dd3fc' },
+    3: { inner: '#34d399', outer: '#065f46', glow: '#10b981', ring: '#6ee7b7' },
+    4: { inner: '#fb7185', outer: '#9f1239', glow: '#e11d48', ring: '#fda4af' },
+  };
+  const col = phaseColors[GAME.phase] || phaseColors[1];
+  const alpha = enabled ? 1 : 0.45;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Sombra no chão
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.3;
+  const shadowG = ctx.createRadialGradient(cx, cy + ry * 0.9, 2, cx, cy + ry * 0.9, rx * 1.2);
+  shadowG.addColorStop(0, 'rgba(0,0,0,0.6)');
+  shadowG.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = shadowG;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + ry * 0.9, rx * 1.2, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Glow externo pulsante
+  const glowPulse = 0.5 + Math.sin(t * 2) * 0.3;
+  // Glow externo simples
+  ctx.save();
+  ctx.globalAlpha = alpha * glowPulse * 0.4;
+  ctx.shadowColor = col.glow;
+  ctx.shadowBlur = 30;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx * 1.3, ry * 1.3, 0, 0, Math.PI * 2);
+  ctx.fillStyle = col.inner;
+  ctx.fill();
+  ctx.restore();
+
+  // Fundo do portal (elipse escura com gradiente)
+  const bgG = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
+  bgG.addColorStop(0, enabled ? col.inner : '#1e1b4b');
+  bgG.addColorStop(0.5, enabled ? col.outer : '#0f0f1a');
+  bgG.addColorStop(1, '#050508');
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = bgG;
+  ctx.fill();
+
+  if (enabled) {
+    // Espiral interna giratória
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let i = 0; i < 3; i++) {
+      const angle = t * (2 + i * 0.5) + (i * Math.PI * 2 / 3);
+      const x1 = Math.cos(angle) * rx * 0.6;
+      const y1 = Math.sin(angle) * ry * 0.6;
+      const spiralG = ctx.createLinearGradient(-x1, -y1, x1, y1);
+      spiralG.addColorStop(0, 'rgba(255,255,255,0)');
+      spiralG.addColorStop(0.5, col.ring);
+      spiralG.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.save();
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = spiralG;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = col.ring;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(-x1, -y1);
+      ctx.quadraticCurveTo(0, 0, x1, y1);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Partículas subindo
+    for (let i = 0; i < 6; i++) {
+      const pAngle = (t * 0.8 + i * Math.PI / 3) % (Math.PI * 2);
+      const px2 = cx + Math.cos(pAngle) * rx * 0.5;
+      const py2 = cy + Math.sin(pAngle) * ry * 0.5 - ((t * 40 + i * 20) % (ry * 2));
+      const ps = 2.5 - (((t * 40 + i * 20) % (ry * 2)) / (ry * 2)) * 2;
+      if (ps > 0) {
+        ctx.save();
+        ctx.globalAlpha = alpha * (1 - (t * 40 + i * 20) % (ry * 2) / (ry * 2));
+        ctx.fillStyle = col.ring;
+        ctx.shadowColor = col.ring;
+        ctx.shadowBlur = 6;
+        ctx.beginPath();
+        ctx.arc(px2, py2, ps, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
-  if (p.enabled) {
-    const alpha = Math.sin(now / 190) * 0.4 + 0.6;
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = CONFIG.colors.portal_text;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(p.x - 4, p.y - 4, p.width + 8, p.height + 8);
-    ctx.globalAlpha = 1;
+
+  // Anel externo animado
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(t * (enabled ? 1.2 : 0.3));
+  const dashLen = enabled ? 12 : 8;
+  ctx.setLineDash([dashLen, 6]);
+  ctx.strokeStyle = col.ring;
+  ctx.lineWidth = enabled ? 3 : 1.5;
+  ctx.globalAlpha = alpha * (enabled ? 0.9 : 0.4);
+  ctx.shadowColor = col.ring;
+  ctx.shadowBlur = enabled ? 12 : 4;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx + 4, ry + 4, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Anel interno contra-rotativo
+  if (enabled) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-t * 0.8);
+    ctx.setLineDash([6, 10]);
+    ctx.strokeStyle = col.inner;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * 0.75, ry * 0.75, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
-  ctx.fillStyle = CONFIG.colors.text;
-  ctx.font = "12px Arial";
-  ctx.fillText(p.enabled ? "Portal ativo" : "Portal bloqueado", p.x - 16, p.y - 8);
+
+  ctx.restore();
+
+  // Label
+  ctx.save();
+  ctx.fillStyle = enabled ? col.ring : 'rgba(148,163,184,0.7)';
+  ctx.font = `bold 11px Arial`;
+  ctx.textAlign = 'center';
+  ctx.shadowColor = enabled ? col.glow : 'transparent';
+  ctx.shadowBlur = enabled ? 8 : 0;
+  ctx.fillText(enabled ? '✦ Portal Ativo ✦' : 'Portal bloqueado', cx, p.y - 10);
+  ctx.textAlign = 'left';
+  ctx.restore();
 }
 
 // Monta caminho de retângulo arredondado.
@@ -1449,83 +2222,275 @@ function drawRoundedBar(x, y, width, height, ratio, leftColor, rightColor) {
   ctx.fill();
 }
 
-// Renderiza HUD de status, cooldown e inventário.
+// HUD estilo souls — barras no canto sup esquerdo, cooldowns como ícones, boss bar na base.
+function drawSoulsBar(x, y, w, h, ratio, color1, color2, label) {
+  // Fundo escuro com borda
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,0,0.7)";
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  if (ratio > 0) {
+    const g = ctx.createLinearGradient(x, y, x + w, y);
+    g.addColorStop(0, color1);
+    g.addColorStop(1, color2);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w * Math.min(1, ratio), h);
+    // Brilho no topo
+    ctx.fillStyle = "rgba(255,255,255,0.15)";
+    ctx.fillRect(x, y, w * Math.min(1, ratio), Math.ceil(h * 0.35));
+  }
+  ctx.strokeStyle = "rgba(255,255,255,0.18)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.restore();
+}
+
+function drawCooldownSlot(x, y, size, ratio, key, color, label) {
+  ctx.save();
+  // Fundo
+  ctx.fillStyle = "rgba(0,0,0,0.75)";
+  ctx.fillRect(x, y, size, size);
+  // Preenchimento de cooldown (escurece quando em CD)
+  if (ratio < 1) {
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(x, y + size * ratio, size, size * (1 - ratio));
+  }
+  ctx.strokeStyle = ratio >= 1 ? color : "rgba(100,100,100,0.6)";
+  ctx.lineWidth = ratio >= 1 ? 2 : 1;
+  ctx.shadowColor = ratio >= 1 ? color : "transparent";
+  ctx.shadowBlur = ratio >= 1 ? 8 : 0;
+  ctx.strokeRect(x, y, size, size);
+  // Tecla
+  ctx.fillStyle = ratio >= 1 ? "#fff" : "#666";
+  ctx.font = "bold 11px Arial";
+  ctx.textAlign = "center";
+  ctx.fillText(key, x + size / 2, y + size / 2 + 4);
+  ctx.restore();
+}
+
+// Desenha ícone de habilidade estilo gem
 function drawHud(now) {
   const stats = crystalStats();
-  drawFancyPanel(10, 10, 290, 128, {
-    radius: 13,
-    stroke: "rgba(125, 211, 252, 0.50)",
-    glow: "rgba(56, 189, 248, 0.24)"
-  });
-  ctx.fillStyle = CONFIG.colors.text;
-  ctx.font = "13px Arial";
-  drawTextLines(
-    [
-      `Fase: ${GAME.phase}/${GAME.maxPhase}`,
-      `Nível: ${GAME.level}  XP: ${GAME.xp}/${GAME.level * 40}`,
-      `Pontos: ${GAME.score}`,
-      `Itens: ${stats.collected}/${stats.total}`
-    ],
-    18,
-    28,
-    18
-  );
-
-  const hpRatio = Math.max(0, player.hp / player.maxHp);
+  const hpRatio   = Math.max(0, player.hp / player.maxHp);
   const manaRatio = Math.max(0, player.mana / player.maxMana);
-  drawRoundedBar(18, 92, 116, 10, hpRatio, "#ef4444", "#f97316");
-  drawRoundedBar(18, 108, 116, 10, manaRatio, "#38bdf8", "#2563eb");
+  const xpRatio   = Math.max(0, GAME.xp / (GAME.level * 40));
 
-  const shieldCd = Math.max(0, Math.ceil((player.shieldCooldown - (now - player.lastShieldAt)) / 1000));
-  const dashCd = Math.max(0, Math.ceil((player.dashCooldown - (now - player.lastDashAt)) / 1000));
-  const burstCd = Math.max(0, Math.ceil((player.burstCooldown - (now - player.lastBurstAt)) / 1000));
-  ctx.fillStyle = CONFIG.colors.subtext;
-  ctx.font = "12px Arial";
-  drawTextLines(
-    [
-      `Escudo(X): ${shieldCd === 0 ? "pronto" : `${shieldCd}s`}`,
-      `Impulso(C): ${dashCd === 0 ? "pronto" : `${dashCd}s`}`,
-      `Supremo(V): ${burstCd === 0 ? "pronto" : `${burstCd}s`}`
-    ],
-    150,
-    98,
-    16
-  );
+  // ═══════════════════════════════════════════════
+  // PAINEL SUPERIOR ESQUERDO — estilo Solo Leveling
+  // ═══════════════════════════════════════════════
+  const PX = 14, PY = 14;
+  const BAR_W = 220, BAR_H = 12, BAR_GAP = 6;
 
-  const px = canvas.width - 176, py = 10;
-  drawFancyPanel(px, py, 166, 112, {
-    radius: 13,
-    stroke: "rgba(196, 181, 253, 0.55)",
-    glow: "rgba(167, 139, 250, 0.26)",
-    gradTop: "rgba(30, 27, 75, 0.82)",
-    gradBottom: "rgba(15, 23, 42, 0.90)"
+  // Fundo semitransparente
+  ctx.save();
+  ctx.fillStyle = 'rgba(4,4,18,0.75)';
+  ctx.beginPath();
+  ctx.moveTo(PX, PY+10); ctx.lineTo(PX+10, PY);
+  ctx.lineTo(PX+BAR_W+50, PY); ctx.lineTo(PX+BAR_W+50, PY+70);
+  ctx.lineTo(PX, PY+70); ctx.closePath();
+  ctx.fill();
+  // Borda sutil
+  ctx.strokeStyle = 'rgba(100,70,200,0.4)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+
+  // Badge de nível
+  const LX = PX+8, LY = PY+8;
+  ctx.save();
+  ctx.fillStyle = 'rgba(80,40,160,0.9)';
+  ctx.beginPath(); ctx.arc(LX+16, LY+16, 16, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${GAME.level}`, LX+16, LY+21);
+  ctx.restore();
+
+  // Barras
+  const BX = PX+40;
+
+  function drawBar(y, ratio, c1, c2, label, val) {
+    // Fundo
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(BX, y, BAR_W, BAR_H);
+    // Preenchimento
+    if (ratio > 0) {
+      const g = ctx.createLinearGradient(BX, y, BX+BAR_W, y);
+      g.addColorStop(0, c1); g.addColorStop(1, c2);
+      ctx.fillStyle = g;
+      ctx.fillRect(BX, y, BAR_W * Math.min(1,ratio), BAR_H);
+      // Brilho topo
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(BX, y, BAR_W * Math.min(1,ratio), BAR_H*0.35);
+    }
+    // Borda
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(BX, y, BAR_W, BAR_H);
+    // Valor
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = 'bold 9px Arial';
+    ctx.textAlign = 'right';
+    ctx.fillText(val, BX+BAR_W, y+BAR_H-1);
+    ctx.restore();
+  }
+
+  drawBar(PY+8,  hpRatio,   '#c0392b','#ff6b6b', 'HP', `${player.hp} / ${player.maxHp}`);
+  drawBar(PY+26, manaRatio, '#1565c0','#5b9cf6', 'MP', `${Math.floor(player.mana)} / ${player.maxMana}`);
+  drawBar(PY+44, xpRatio,   '#a16207','#fbbf24', 'XP', `${GAME.xp} / ${GAME.level*40}`);
+
+  // Info
+  ctx.save();
+  ctx.fillStyle = 'rgba(160,160,180,0.7)';
+  ctx.font = '9px Arial'; ctx.textAlign = 'left';
+  ctx.fillText(`Fase ${GAME.phase}/${GAME.maxPhase}  ·  ${GAME.score}pts  ·  Itens ${stats.collected}/${stats.total}`, PX+4, PY+66);
+  ctx.restore();
+
+  // ═══════════════════════════════════════════════
+  // BARRA DO BOSS — centro superior (fase 4)
+  // ═══════════════════════════════════════════════
+  const boss = GAME.enemies.find(e => e.type === 'boss');
+  if (boss) {
+    const bossRatio = boss.hp / boss.maxHp;
+    const enraged = bossRatio <= 0.45;
+    const BBW = 340, BBH = 16;
+    const BBX = (canvas.width - BBW) / 2, BBY = 14;
+
+    // Nome acima
+    ctx.save();
+    ctx.fillStyle = enraged ? '#fda4af' : '#e2c9ff';
+    ctx.font = 'bold 11px Arial';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = enraged ? '#f43f5e' : '#9d4edd';
+    ctx.shadowBlur = 8;
+    ctx.fillText('✦ BERU — REI FORMIGA ✦', canvas.width/2, BBY-2);
+    ctx.restore();
+
+    // Fundo da barra
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(BBX-1, BBY+4, BBW+2, BBH+2);
+
+    // Preenchimento
+    const bg = ctx.createLinearGradient(BBX, BBY+5, BBX+BBW, BBY+5);
+    bg.addColorStop(0, enraged ? '#9f1239' : '#4c1d95');
+    bg.addColorStop(0.5, enraged ? '#f43f5e' : '#7c3aed');
+    bg.addColorStop(1, enraged ? '#fb7185' : '#a78bfa');
+    ctx.fillStyle = bg;
+    ctx.fillRect(BBX, BBY+5, BBW * Math.min(1,bossRatio), BBH);
+
+    // Brilho
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.fillRect(BBX, BBY+5, BBW * Math.min(1,bossRatio), BBH*0.35);
+
+    // Borda
+    ctx.strokeStyle = enraged ? '#f43f5e' : '#7c3aed';
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = enraged ? '#f43f5e' : '#7c3aed';
+    ctx.shadowBlur = 6;
+    ctx.strokeRect(BBX, BBY+5, BBW, BBH);
+    ctx.shadowBlur = 0;
+
+    // Percentual
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 10px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${Math.ceil(bossRatio*100)}%`, canvas.width/2, BBY+BBH-1);
+    ctx.restore();
+  }
+
+  // ═══════════════════════════════════════════════
+  // HABILIDADES — centro inferior estilo gem
+  // ═══════════════════════════════════════════════
+  const skills = [
+    { key:'K', sprite: sprites.uiSkillK, cd: Math.min(1,(now-player.lastShotAt)/player.shootCooldown),    cdMs: player.shootCooldown,  color:'#f59e0b', glow:'#fbbf24' },
+    { key:'X', sprite: sprites.uiSkillX, cd: Math.min(1,(now-player.lastShieldAt)/player.shieldCooldown), cdMs: player.shieldCooldown, color:'#06b6d4', glow:'#22d3ee' },
+    { key:'C', sprite: sprites.uiSkillC, cd: Math.min(1,(now-player.lastDashAt)/player.dashCooldown),     cdMs: player.dashCooldown,   color:'#3b82f6', glow:'#60a5fa' },
+    { key:'V', sprite: sprites.uiSkillV, cd: Math.min(1,(now-player.lastBurstAt)/player.burstCooldown),   cdMs: player.burstCooldown,  color:'#8b5cf6', glow:'#a78bfa' },
+  ];
+
+  const SZ = 44;
+  const SGAP = 10;
+  const totalW = skills.length * SZ + (skills.length-1) * SGAP;
+  const SX0 = (canvas.width - totalW) / 2;
+  const SY0 = canvas.height - SZ - 10;
+
+  // Fundo da barra de skills
+  ctx.save();
+  ctx.fillStyle = 'rgba(2,2,14,0.7)';
+  ctx.fillRect(SX0-14, SY0-8, totalW+28, SZ+16);
+  ctx.strokeStyle = 'rgba(100,70,200,0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(SX0-14, SY0-8, totalW+28, SZ+16);
+  ctx.restore();
+
+  skills.forEach((s, i) => {
+    const sx = SX0 + i*(SZ+SGAP);
+    const sy = SY0;
+    const ready = s.cd >= 1;
+    const cx2 = sx + SZ/2, cy2 = sy + SZ/2;
+
+    // Sombra do ícone
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath(); ctx.ellipse(cx2, sy+SZ+2, SZ*0.35, 4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+
+    // Ícone PNG
+    if (s.sprite && s.sprite.complete && s.sprite.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalAlpha = ready ? 1 : 0.45;
+      ctx.drawImage(s.sprite, sx, sy, SZ, SZ);
+      ctx.restore();
+    } else {
+      // Fallback octágono
+      ctx.save();
+      ctx.translate(cx2, cy2);
+      const pts = Array.from({length:8},(_,j)=>{
+        const a = Math.PI*2*j/8 - Math.PI/8;
+        return [Math.cos(a)*SZ*0.46, Math.sin(a)*SZ*0.46];
+      });
+      ctx.beginPath(); pts.forEach(([x,y],j) => j?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.closePath();
+      ctx.fillStyle = ready ? `${s.color}33` : 'rgba(0,0,0,0.6)'; ctx.fill();
+      ctx.strokeStyle = ready ? s.glow : '#444'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = ready ? '#fff' : '#666'; ctx.font = `bold ${SZ*0.28}px Arial`;
+      ctx.textAlign = 'center'; ctx.fillText(s.key, 0, SZ*0.1);
+      ctx.restore();
+    }
+
+    // Overlay de cooldown
+    if (!ready) {
+      const coverH = SZ * (1 - s.cd);
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,10,0.65)';
+      ctx.fillRect(sx, sy, SZ, coverH);
+      const remaining = Math.ceil(s.cdMs * (1-s.cd) / 1000);
+      ctx.fillStyle = '#fff'; ctx.font = `bold ${SZ*0.26}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.shadowColor = s.color; ctx.shadowBlur = 4;
+      ctx.fillText(`${remaining}s`, cx2, cy2+5);
+      ctx.restore();
+    } else {
+      // Glow pulsante
+      ctx.save();
+      ctx.globalAlpha = 0.3 + Math.sin(now/350)*0.15;
+      ctx.shadowColor = s.glow; ctx.shadowBlur = 14;
+      ctx.strokeStyle = s.glow; ctx.lineWidth = 2;
+      ctx.strokeRect(sx-1, sy-1, SZ+2, SZ+2);
+      ctx.restore();
+    }
+
+    // Tecla label
+    ctx.save();
+    ctx.fillStyle = ready ? 'rgba(255,255,255,0.7)' : 'rgba(150,150,150,0.5)';
+    ctx.font = `bold 9px Arial`; ctx.textAlign = 'center';
+    ctx.fillText(s.key, cx2, sy+SZ+10);
+    ctx.restore();
   });
-  ctx.fillStyle = CONFIG.colors.text;
-  ctx.font = "13px Arial";
-  ctx.fillText("Itens", px + 10, py + 20);
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(px + 10, py + 28, 24, 24);
-  ctx.fillRect(px + 10, py + 64, 24, 24);
-  if (!drawSprite(sprites.crystal, px + 13, py + 31, 18, 18)) {
-    ctx.fillStyle = CONFIG.colors.player;
-    ctx.fillRect(px + 16, py + 34, 12, 12);
-  }
-  if (!drawSprite(sprites.crystalSecret, px + 13, py + 67, 18, 18)) {
-    ctx.fillStyle = "#f59e0b";
-    ctx.fillRect(px + 16, py + 70, 12, 12);
-  }
-  ctx.fillStyle = CONFIG.colors.subtext;
-  ctx.font = "12px Arial";
-  drawTextLines(
-    [
-      `Comum: ${stats.normalCollected}/${stats.normalTotal}`,
-      `Raro: ${stats.secretCollected}/${stats.secretTotal}`
-    ],
-    px + 42,
-    py + 46,
-    36
-  );
 }
+
+
 
 // Renderiza mensagem contextual inferior.
 function drawMessage() {
@@ -1594,6 +2559,34 @@ function drawEndOverlay() {
   ctx.textAlign = "left";
 }
 
+
+// Renderiza iluminação dinâmica: dungeon escura com luz ao redor do jogador.
+function drawLighting(now) {
+  if (GAME.phase < 2) return; // Fase 1 mais clara
+  const cx = player.x + player.width / 2;
+  const cy = player.y + player.height / 2;
+  const radius = 160 + Math.sin(now / 600) * 12;
+
+  // Overlay escuro
+  ctx.save();
+  const overlay = ctx.createRadialGradient(cx, cy, radius * 0.3, cx, cy, radius * 1.4);
+  overlay.addColorStop(0, "rgba(0,0,0,0)");
+  overlay.addColorStop(0.55, "rgba(0,0,0,0.15)");
+  overlay.addColorStop(1, "rgba(0,0,0,0.72)");
+  ctx.fillStyle = overlay;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Halo de luz colorido por fase
+  const haloColors = { 2: "rgba(167,139,250,0.06)", 3: "rgba(56,189,248,0.07)", 4: "rgba(239,68,68,0.08)" };
+  const haloColor = haloColors[GAME.phase] || "rgba(255,255,255,0.05)";
+  const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  halo.addColorStop(0, haloColor);
+  halo.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+}
+
 // Renderiza flash vermelho ao receber dano.
 function drawDamageFlash() {
   if (GAME.damageFlash <= 0) return;
@@ -1638,11 +2631,15 @@ function draw(now) {
   drawPortal(now);
   drawEnemies(now);
   drawProjectiles(now);
+  drawTilemap();
   drawParticles();
+  drawOrbs(now);
   drawPlayer(now);
+  drawLighting(now);
   drawBurstWave(now);
   ctx.restore();
   drawHud(now);
+  drawCombo(now);
   drawMessage();
   drawDamageFlash();
   drawStoryOverlay();
