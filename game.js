@@ -490,7 +490,7 @@ function getScreenShakeOffset() {
 const ENEMY_TEMPLATES = {
   creature: { width: 84, height: 84, maxHp: 65, speed: 0.8, damage: 10, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 0, color: "#b91c1c" },
   sentinel: { width: 62, height: 96, maxHp: 95, speed: 0.45, damage: 13, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 1600, lastShotAt: 0, color: "#7c3aed" },
-  boss: { width: 130, height: 130, maxHp: 780, speed: 0.9, damage: 20, dir: -1, shotCooldown: 2000, lastShotAt: 0, color: "#111827" }
+  boss: { width: 130, height: 130, maxHp: 780, speed: 0.45, damage: 12, dir: -1, shotCooldown: 2000, lastShotAt: 0, color: "#111827" }
 };
 
 // Configurações visuais e paleta de cores.
@@ -1207,7 +1207,7 @@ function enemyShoot(enemy, now) {
     height: 10,
     vx: (dx / len) * speed,
     vy: (dy / len) * speed,
-    damage: beruEnraged ? Math.ceil(enemy.damage * 1.3) : enemy.damage,
+    damage: enemy.damage,
     color: isBossShot ? "#7f1d1d" : "#8b5cf6",
     glowColor: isBossShot ? "#fb7185" : CONFIG.colors.enemy_shot_glow,
     trailColor: isBossShot ? "#fda4af" : CONFIG.colors.enemy_shot_trail,
@@ -1248,7 +1248,7 @@ function updateEnemies(now) {
     if (enemy.type === "boss") {
       const hpRatio = enemy.hp / enemy.maxHp;
       const beruEnraged = hpRatio <= 0.45;
-      const beruSpeed = enemy.speed * (beruEnraged ? 1.55 : 1) * aggressionMultiplier;
+      const beruSpeed = enemy.speed * (beruEnraged ? 1.2 : 1) * aggressionMultiplier;
       const targetX = player.x + player.width / 2;
       if (targetX < enemy.x) {
         enemy.x -= beruSpeed;
