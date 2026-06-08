@@ -841,7 +841,6 @@ function unlockPortalIfReady() {
 
 // Aplica dano no jogador com regras de proteção.
 function applyDamageToPlayer(amount, now) {
-  return; // MODO DE TESTE — sem dano
   if (now < player.invulnerableUntil) {
     return;
   }
