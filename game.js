@@ -794,6 +794,7 @@ function setPhase(phaseNumber) {
   GAME.portal.enabled = false;
   GAME.orbs = [];
   Object.assign(player, { x: 60, y: groundY() - player.height - 1, vx: 0, vy: 0 });
+  if (phaseNumber === 4) { player.hp = player.maxHp; player.mana = player.maxMana; setMessage("HP e Mana restaurados para a batalha final!", 2500); }
   PARALLAX.far = 0; PARALLAX.mid = 0; PARALLAX.near = 0; PARALLAX.lastPlayerX = 30;
 
   const config = PHASE_CONFIG[phaseNumber] || PHASE_CONFIG[4];
