@@ -490,7 +490,7 @@ function getScreenShakeOffset() {
 const ENEMY_TEMPLATES = {
   creature: { width: 84, height: 84, maxHp: 65, speed: 0.8, damage: 10, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 0, color: "#b91c1c" },
   sentinel: { width: 62, height: 96, maxHp: 95, speed: 0.45, damage: 13, dir: () => (Math.random() > 0.5 ? 1 : -1), shotCooldown: 1600, lastShotAt: 0, color: "#7c3aed" },
-  boss: { width: 130, height: 130, maxHp: 780, speed: 0.9, damage: 20, dir: -1, shotCooldown: 900, lastShotAt: 0, color: "#111827" }
+  boss: { width: 130, height: 130, maxHp: 780, speed: 0.9, damage: 20, dir: -1, shotCooldown: 2000, lastShotAt: 0, color: "#111827" }
 };
 
 // Configurações visuais e paleta de cores.
